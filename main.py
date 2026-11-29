@@ -25,6 +25,7 @@ from redis.exceptions import RedisError
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from parser import build_cfg, build_ssa, type_metadata_report, decompile as python_decompile, disassemble, parse_bytecode
+from engines.luau_backends import decompile_luau as hybrid_luau_decompile, engine_status as luau_engine_status
 from cleaner import offline_clean
 
 VERSION = "7.0.0"
@@ -107,7 +108,7 @@ async def _api_decompile_queued(
         async with _api_decompile_semaphore:
             if dialect == "luau":
                 try:
-                    source = await asyncio.to_thread(python_decompile, data, filename=filename, options=options)
+                    source = await asyncio.to_thread(hybrid_luau_decompile, data, filename=filename, options=options)
                 except ValueError as exc:
                     raise HTTPException(status_code=422, detail=f"Invalid bytecode: {exc}")
                 except Exception as exc:
@@ -402,7 +403,7 @@ async def _call_better_clean(req: CleanRequest) -> dict[str, Any]:
 
 
 async def _render_engine_status() -> dict[str, Any]:
-    result: dict[str, Any] = {"python_luau_parser": True, "wasm": {"ok": False}, "betterdecompiler": {"ok": False}}
+    result: dict[str, Any] = {"python_luau_parser": True, "luau_backends": luau_engine_status(), "wasm": {"ok": False}, "betterdecompiler": {"ok": False}}
     wasm = _wasm_base_url()
     better = _better_base_url()
     async with httpx.AsyncClient(timeout=httpx.Timeout(3.0, connect=1.5)) as client:
@@ -435,7 +436,7 @@ async def health():
     wasm_ok = False
     # This Vercel build ships the Python Luau parser as its primary engine.
     # The optional WASM service is only needed for classic Lua/LuaJIT dialects.
-    luau_ok = bool(engines.get("python_luau_parser"))
+    luau_ok = bool(engines.get("python_luau_parser") or engines.get("luau_backends", {}).get("python", {}).get("available"))
     overall_ok = luau_ok
     payload = {
         "ok": overall_ok,
@@ -514,7 +515,7 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
         options = {**options, "filename": filename}
     if dialect == "luau":
         try:
-            source = python_decompile(data, filename=filename, options=options)
+            source = hybrid_luau_decompile(data, filename=filename, options=options)
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"Luau decompilation failed: {exc}")
     else:

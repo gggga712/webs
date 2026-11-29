@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Xynx Decompiler 7v — Roblox Luau Decompiler</title>
+<title>Xynx Decompiler 7v — Luau / Lua / LuaJIT Decompiler</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Michroma&family=Orbitron:wght@800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -239,14 +239,14 @@
   <div id="view-dash">
     <section class="hero">
       <h1 class="wordmark">XYNX</h1>
-      <p class="tagline">Xynx Decompiler 7v // Roblox Luau bytecode toolkit</p>
+      <p class="tagline">Xynx Decompiler 7v // Roblox Luau + Lua 5.x + LuaJIT</p>
       <div class="bar"></div>
       <a class="scroll-hint" href="#tool" id="scroll-hint">Scroll to decompile</a>
     </section>
 
     <div class="marquee" aria-hidden="true">
       <div class="marquee-track">
-        <span>KINETIC CONTROL  /  LUAUC IN  /  LUAU OUT  /  BYTECODE ANALYSIS  /  </span>
+        <span>KINETIC CONTROL  /  LUA + LUAJIT + LUAU  /  BYTECODE DECOMPILER  /  </span>
         <span>KINETIC CONTROL  /  LUAUC IN  /  LUAU OUT  /  BYTECODE ANALYSIS  /  </span>
       </div>
     </div>
@@ -257,7 +257,20 @@
         <div class="panel">
           <div class="panel-head"><span class="label">Bytecode upload</span></div>
           <div class="panel-body">
-            <div class="field"><div class="label">Output format</div><div class="val">Luau (.luau) — Roblox</div></div>
+            <div class="field">
+              <label class="label" for="dialect-select">Decompiler / bytecode type</label>
+              <select id="dialect-select">
+                <option value="auto">Auto detect bytecode</option>
+                <option value="luau">Roblox Luau (.luau)</option>
+                <option value="lua51">Lua 5.1 (.lua)</option>
+                <option value="lua52">Lua 5.2 (.lua)</option>
+                <option value="lua53">Lua 5.3 (.lua)</option>
+                <option value="lua54">Lua 5.4 (.lua)</option>
+                <option value="lua55">Lua 5.5 (.lua)</option>
+                <option value="luajit">LuaJIT 2.0 / 2.1 (.lua)</option>
+              </select>
+            </div>
+            <div class="field"><div class="label">Output format</div><div class="val" id="output-format">Auto detected (.lua / .luau)</div></div>
             <div class="mode-tabs" role="group" aria-label="Bytecode input mode">
               <button type="button" data-mode="file" aria-pressed="true">File</button>
               <button type="button" data-mode="encoded" aria-pressed="false">Hex / Base64</button>
@@ -265,7 +278,7 @@
             <label class="drop" id="drop" tabindex="0">
               <input type="file" id="file">
               <b>Choose file or drop it anywhere</b>
-              <small>Roblox Luau bytecode, max 3 MB</small>
+              <small>Compiled Lua / LuaJIT / Roblox Luau bytecode, max 3 MB</small>
             </label>
             <div id="encoded-wrap" hidden>
               <div class="field">
@@ -304,7 +317,7 @@
             <span class="status" id="status" role="status" aria-live="polite">Waiting for upload</span>
             <button id="wrap" aria-pressed="false">Wrap</button>
             <button id="copy" disabled>Copy</button>
-            <button id="save" disabled>Save .luau</button>
+            <button id="save" disabled>Save source</button>
           </div>
         </div>
         <div class="stats">
@@ -359,8 +372,8 @@
     <div class="pre-wrap"><pre class="block" id="curl-health"></pre><button data-copy="curl-health">Copy</button></div>
     <h3>Headers and query parameters</h3>
     <p><code>Content-Type: application/json</code> is used for JSON. Send raw bytecode to <code>/konstant/decompile</code> as binary or <code>text/plain</code>. <code>Authorization: Bearer &lt;token&gt;</code> is only required when the upstream engine is protected.</p>
-    <p>This service is Luau-only; requests are interpreted as Roblox Luau bytecode. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is available at <code>/api/disassemble</code>.</p>
-    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Classic Lua 5.x and LuaJIT bytecode are not supported. <code>/api/disassemble</code> and <code>/api/cfg</code> support Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
+    <p>This service supports Roblox Luau, standard Lua 5.1–5.5 and LuaJIT 2.0/2.1 bytecode. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is available at <code>/api/disassemble</code>.</p>
+    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Standard Lua 5.x and LuaJIT bytecode are decompiled with the JTE native Rust engine on the hybrid container deployment. <code>/api/disassemble</code> and <code>/api/cfg</code> support Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
     <h3>Toolkit requests</h3>
     <p>Disassemble Luau bytecode:</p>
     <div class="pre-wrap"><pre class="block" id="curl-disasm"></pre><button data-copy="curl-disasm">Copy</button></div>
@@ -573,7 +586,7 @@
       const bytes = await selectedBytes();
       if (!bytes.length) throw new Error("Empty bytecode input.");
       if (bytes.length > MAX_BYTES) throw new Error("Input exceeds the 3 MB limit.");
-      const dialect = "luau";
+      const dialect = $("dialect-select").value;
       const options = {
         renamingType: renamingSelect.value === "heuristic" ? "INFER" : "RAW",
         upvalueComment: true,
@@ -584,6 +597,7 @@
       };
       let endpoint, init;
       if (disassemble) {
+        if (dialect !== "luau" && dialect !== "auto") throw new Error("Disassembly is currently available for Roblox Luau only.");
         endpoint = "/api/disassemble";
         init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bytecodeBase64: bytesToBase64(bytes), dialect }) };
       } else {
@@ -642,7 +656,7 @@
     setStatus(ok ? "Copied" : "Copy failed. Select the output manually.", ok ? "ok" : "err")));
   saveBtn.addEventListener("click", () => {
     const baseName = inputMode === "encoded" ? "script" : (file ? file.name.replace(/\.[^.]+$/, "") : "script");
-    const name = baseName + ".luau";
+    const name = baseName + ($("dialect-select").value === "luau" ? ".luau" : ".lua");
     const url = URL.createObjectURL(new Blob([outputText], { type: "text/plain" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: name });
     document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
@@ -654,6 +668,11 @@
     });
   }));
 
+  $("dialect-select").addEventListener("change", () => {
+    const d = $("dialect-select").value;
+    $("output-format").textContent = d === "luau" ? "Luau (.luau) — Roblox" : d === "auto" ? "Auto detected (.lua / .luau)" : "Lua source (.lua)";
+    disassembleBtn.disabled = d !== "luau" && d !== "auto";
+  });
   setInputMode("file");
 
   /* ---------- cursor ring (eased) ---------- */

@@ -78,3 +78,32 @@ def test_api_decompile_applies_documented_option_defaults(monkeypatch):
     assert captured["lineDefinedComment"] is True
     assert captured["resolveUnicode"] is True
     assert captured["parameterTypeAnnotations"] is True
+
+
+
+def test_api_decompile_rejects_sixth_inflight_request(monkeypatch):
+    monkeypatch.setattr(main, "API_QUEUE_PER_IP", 1)
+    ip = "198.51.100.7"
+    main._api_queue_counts[ip] = 1
+    try:
+        response = client.post(
+            "/api/decompile",
+            json={"script": encoded_sample()},
+            headers={"x-forwarded-for": ip},
+        )
+        assert response.status_code == 429
+        assert response.json() == {"error": "Too many queued requests for your IP"}
+    finally:
+        main._api_queue_counts.pop(ip, None)
+
+
+def test_api_decompile_request_body_limit_uses_error_envelope(monkeypatch):
+    monkeypatch.setattr(main, "MAX_REQUEST_BYTES", 64)
+    response = client.post(
+        "/api/decompile",
+        content=b'{"script":"' + b"A" * 100 + b'"}',
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 413
+    assert "error" in response.json()
+    assert "detail" not in response.json()

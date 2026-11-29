@@ -364,7 +364,7 @@
     <h3>Toolkit requests</h3>
     <p>Disassemble Luau bytecode:</p>
     <div class="pre-wrap"><pre class="block" id="curl-disasm"></pre><button data-copy="curl-disasm">Copy</button></div>
-    <p>Clean source offline (or use <code>mode: "rename"</code> / <code>"rewrite"</code> to route through BetterDecompiler):</p>
+    <p>Clean Roblox Luau source offline:</p>
     <div class="pre-wrap"><pre class="block" id="curl-clean"></pre><button data-copy="curl-clean">Copy</button></div>
     <p>Compile Luau source to bytecode:</p>
     <div class="pre-wrap"><pre class="block" id="curl-compile"></pre><button data-copy="curl-compile">Copy</button></div>
@@ -428,7 +428,7 @@
     ["POST", "/konstant/decompile", "Raw bytecode bytes", "Plain text; Luau on this deployment"],
     ["POST", "/api/disassemble", "JSON {bytecodeBase64} or {bytecode}", "Plain-text Luau disassembly"],
     ["POST", "/api/cfg", "JSON {bytecodeBase64} or {script}", "Structured CFG + prototype metadata"],
-    ["POST", "/api/clean", "JSON {source, mode?}", "Offline cleanup or BetterDecompiler JSON"],
+    ["POST", "/api/clean", "JSON {source, mode?}", "Offline Luau source cleanup"],
     ["POST", "/api/compile", "JSON {source, filename?}", "503 until a Luau compiler binary is configured"],
     ["POST", "/upload", "multipart/form-data file", "JSON {data, meta}"],
   ];

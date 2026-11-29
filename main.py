@@ -1,9 +1,11 @@
-"""Compatibility entrypoint for Vercel, Railway, and existing ASGI commands.
+"""Compatibility module alias for the extracted backend application.
 
-The actual FastAPI application lives in backend.app. Keeping this module at
-the repository root preserves the configured Vercel entrypoint (main:app),
-Railway command (uvicorn main:app), and imports used by existing clients.
+Keeping the module alias (rather than only re-exporting app) preserves
+legacy imports and monkeypatch-based tests that target main attributes.
+Existing Vercel and Railway commands can continue to use main:app.
 """
-from backend.app import app
+import importlib
+import sys
 
-__all__ = ["app"]
+_implementation = importlib.import_module("backend.app")
+sys.modules[__name__] = _implementation

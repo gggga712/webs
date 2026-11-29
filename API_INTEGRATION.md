@@ -28,13 +28,12 @@ decompilation through a bounded worker semaphore.
 
 ### Hosting and queue scope
 
-The HTTP queue is **in-process memory**, not a distributed queue. It provides
-the intended admission limit when the API is hosted as one ASGI process (the
-included Railway HTTP deployment). Do not scale that service to multiple
-replicas unless you replace the queue counters and worker coordination with
-Redis or another shared queue. Vercel serverless instances do not share this
-memory; therefore the queue limit and queue positions on the existing Vercel
-URL are best-effort per warm instance, not a globally enforced per-IP queue.
+The HTTP queue uses Redis when `REDIS_URL` is configured. Redis atomically enforces
+the per-IP in-flight cap across replicas and returns an admission-time queue
+depth. Without `REDIS_URL`, the service falls back to process-local memory,
+which is suitable only for one ASGI process. Vercel instances do not share
+process memory, so global queue guarantees on the Vercel URL require a shared
+Redis service and a configured `REDIS_URL`.
 
 For the full HTTP service, deploy `Dockerfile.http` using
 `railway-http.json` as the Railway configuration file. Set the service to a
@@ -46,7 +45,8 @@ single replica. The container defaults are:
 - concurrent decompilations per process: 1.
 
 Environment overrides: `MAX_REQUEST_BYTES`, `MAX_BYTECODE_BYTES`,
-`API_QUEUE_PER_IP`, and `API_DECOMPILE_CONCURRENCY`.
+`API_QUEUE_PER_IP`, and `API_DECOMPILE_CONCURRENCY`. Set `REDIS_URL` to a
+Redis connection URL to enable shared per-IP admission across instances.
 
 **Important Vercel limit:** Vercel Functions have a platform request-body
 ceiling of about 4.5 MB. This code keeps the Vercel-specific default at 4.3 MB

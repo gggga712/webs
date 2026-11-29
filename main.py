@@ -227,6 +227,28 @@ async def _extract_input(request: Request, forced_dialect: str | None = None) ->
     return data, dialect, options, filename, is_json, options_present
 
 
+def _normalize_xynx_options(value: Any) -> dict[str, Any]:
+    if value is None:
+        value = {}
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=400, detail='"options" must be a JSON object')
+    defaults = {
+        "renamingType": "INFER",
+        "upvalueComment": True,
+        "upvalueCommentInline": False,
+        "lineDefinedComment": True,
+        "resolveUnicode": True,
+        "parameterTypeAnnotations": True,
+    }
+    result = {**defaults, **value}
+    if result["renamingType"] not in ("RAW", "INFER"):
+        raise HTTPException(status_code=400, detail='"renamingType" must be "RAW" or "INFER"')
+    for key in ("upvalueComment", "upvalueCommentInline", "lineDefinedComment", "resolveUnicode", "parameterTypeAnnotations"):
+        if not isinstance(result[key], bool):
+            raise HTTPException(status_code=400, detail=f'"{key}" must be a boolean')
+    return result
+
+
 def _wasm_base_url() -> str | None:
     explicit = os.getenv("WASM_URL", "").strip()
     if explicit:
@@ -399,6 +421,8 @@ def _effective_dialect(data: bytes, requested: str) -> str:
 async def _decompile_route(request: Request, output: str, forced_dialect: str | None = None):
     data, dialect, options, filename, is_json, options_present = await _extract_input(request, forced_dialect)
     dialect = _effective_dialect(data, dialect)
+    if output == "api":
+        options = _normalize_xynx_options(options)
     if filename:
         options = {**options, "filename": filename}
     if dialect == "luau":
@@ -420,15 +444,7 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
     if output == "api":
         # This Vercel Function processes the request synchronously.
         # queuePosition=0 indicates immediate handling; no persistent IP queue is used.
-        return JSONResponse({
-            "data": source,
-            "queuePosition": 0,
-            "ok": True,
-            "output": source,  # backwards-compatible alias
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "size": len(data),
-            "version": VERSION,
-        })
+        return JSONResponse({"data": source, "queuePosition": 0})
     if output == "dual" and is_json and (options_present or "application/json" in (request.headers.get("accept") or "").lower()):
         # Canonical Xynx request (JSON including script + options) -> {data}.
         return JSONResponse({"data": source, "meta": {"version": VERSION, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "filename": filename}})

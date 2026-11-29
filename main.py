@@ -499,7 +499,7 @@ async def languages():
 
 def _effective_dialect(data: bytes, requested: str) -> str:
     """Identify Luau chunks from their leading version byte; Lua chunks start with ESC + Lua signature."""
-    if requested == "auto" and data and 3 <= data[0] <= 14:
+    if requested == "auto":
         return "luau"
     return requested
 

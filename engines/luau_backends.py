@@ -157,4 +157,9 @@ def decompile_standard_lua(bytecode: bytes, *, filename: str | None = None, opti
     binary = _resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler")
     if not binary:
         raise EngineUnavailableError("Standard Lua/LuaJIT decompiler is not installed on this host; deploy the hybrid Docker image.")
-    return _run_jte(binary, bytecode, output_suffix=".lua")
+    try:
+        return _run_jte(binary, bytecode, output_suffix=".lua")
+    except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
+        if isinstance(exc, subprocess.TimeoutExpired):
+            raise
+        raise EngineExecutionError(f"JTE could not decompile the supplied Lua/LuaJIT bytecode: {type(exc).__name__}") from exc

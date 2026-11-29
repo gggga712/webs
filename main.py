@@ -388,7 +388,7 @@ async def languages():
 
 
 def _effective_dialect(data: bytes, requested: str) -> str:
-    """Identify Luau chunks from their leading version byte; Lua chunks start with ESC + Lua signature."""
+    """Treat every accepted request as Roblox Luau bytecode."""
     if requested == "auto":
         return "luau"
     return "luau"

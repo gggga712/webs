@@ -24,3 +24,22 @@ Do not mark a Railway deployment production-ready solely because the image build
 ## Vercel
 
 Vercel continues to use the root `vercel.json`, root `main.py` compatibility entrypoint, and `frontend/`. The serverless runtime does not build the native Rust CLIs; standard Lua/LuaJIT decompilation therefore requires the native-engine Railway service. Do not assume the Python fallback is a complete substitute for native Lua decompilation.
+
+## Connecting the Vercel website to the native Railway API
+
+The Vercel Python function does not contain the JTE native executable. It can serve the Roblox Luau Python fallback, but standard Lua/LuaJIT bytecode requires the hybrid Railway image.
+
+1. Create a Railway service from this same GitHub repository.
+2. Set the service root directory to the repository root (leave it blank if Railway defaults to the root).
+3. Set the Railway configuration file to `railway-hybrid.json` (or configure the build to use `Dockerfile.http`).
+4. Deploy and wait for the `/health` check to pass. Add a Railway public domain.
+5. Open `frontend/index.html` and set the `xynx-api-base` meta tag content to that Railway HTTPS origin, with no trailing slash. Example: `<meta name="xynx-api-base" content="https://your-service.up.railway.app">`.
+6. Commit the change and redeploy the Vercel frontend.
+
+After this, the website sends its API requests to Railway, where the native engines are installed. If the Railway API is private or protected, configure the matching authentication on both sides before using it. Do not paste private tokens into this public HTML file.
+
+Check the Railway endpoints directly:
+- `https://YOUR-RAILWAY-DOMAIN/health` — service and engine health
+- `https://YOUR-RAILWAY-DOMAIN/api/engines` — native engine availability
+
+A healthy Python API alone is not enough: verify that `api/engines` reports JTE as available, then test a real Lua 5.x and LuaJIT bytecode sample. The frontend API base is intentionally blank by default so existing same-origin Vercel Luau behavior is unchanged until the Railway domain is configured.

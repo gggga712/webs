@@ -1,57 +1,52 @@
-# Xynx Decompiler — Roblox Luau
+# Xynx Decompiler
 
-Xynx accepts **Roblox Luau bytecode only** and returns `.luau` source. There are no classic Lua 5.x or LuaJIT modes.
+Xynx is a multi-format bytecode decompiler for **Roblox Luau**, **standard Lua 5.1–5.5**, and **LuaJIT 2.0/2.1**. It returns `.luau` for Roblox Luau and `.lua` for standard Lua/LuaJIT.
+
+## Web interface
+
+Open the Xynx site, choose a bytecode type (or Auto detect), upload a compiled bytecode file, then click Decompile. Source files (`.lua`/`.luau`) are not compiled bytecode and cannot be decompiled.
 
 ## Decompiler engines
 
-1. **JTE** — native Rust CLI, documented upstream support for Luau bytecode v3–v14.
-2. **PumbaaDev** — native Rust CLI fallback, documented upstream support for Luau bytecode v3–v9.
-3. **Xynx Python parser** — always-available final fallback and the backend used on Vercel.
+- **JTE Rust decompiler** — Lua 5.1, 5.2, 5.3, 5.4, 5.5; LuaJIT 2.0/2.1; and Roblox Luau bytecode v3–v14.
+- **PumbaaDev Luau decompiler** — native Luau fallback, documented upstream support for bytecode v3–v9.
+- **Xynx Python parser** — final fallback for Roblox Luau and the Vercel Luau backend.
 
-Each engine runs in an isolated temporary directory with a timeout. If a native engine is missing or fails, Xynx tries the next configured engine. xgladius/luauDec is not bundled: its inspected revision has no declared license and its current demo CLI does not accept a bytecode input file.
+Standard Lua/LuaJIT bytecode uses JTE. Roblox Luau tries JTE, then PumbaaDev, then the Python parser. Native engines run in isolated temporary directories with timeouts.
 
-See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for pinned upstream revisions and runtime configuration.
+See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for pinned upstream revisions and license details.
 
 ## API
 
 - `GET /` — web interface / service information
 - `GET /health` — health and backend availability
-- `GET /languages` — Roblox Luau only
+- `GET /languages` — supported bytecode formats
 - `GET /api/engines` — native and fallback engine status
-- `POST /decompile` — Base64 or JSON Luau bytecode
+- `POST /decompile` — Base64 or JSON bytecode; optional `dialect`
 - `POST /api/decompile` — queued JSON decompilation
-- `POST /luau/decompile` — Luau-only alias
-- `POST /konstant/decompile` — raw bytes, Base64, or JSON
-- `POST /upload` — upload a bytecode file
+- `POST /lua/decompile` — auto-detected Lua 5.x / LuaJIT bytecode
+- `POST /luau/decompile` — Roblox Luau bytecode
 - `POST /api/disassemble`, `/api/cfg`, `/api/ssa` — Luau bytecode analysis
 - `POST /api/clean` — offline Luau source cleanup
 - `POST /api/compile` — compile Luau source when `luau-compile` is installed
 
+Supported dialect values: `auto`, `luau`, `lua51`, `lua52`, `lua53`, `lua54`, `lua55`, `luajit`.
+
 ## Deployment
 
-- **Vercel:** Python fallback is used; native Rust executables are not built in the serverless deployment.
-- **Railway/container:** use `Dockerfile.http` and `railway-hybrid.json` to build both native Rust engines and the Python API.
-- Set `XYNX_LUAU_ENGINE_ORDER=jte,pumbaa,python` to configure priority.
-- Optional binary overrides: `XYNX_JTE_DECOMPILER_BIN`, `XYNX_PUMBAA_DECOMPILER_BIN`.
+- **Vercel:** uses the Python Luau backend. Standard Lua/LuaJIT require the native JTE binary and are not available on this Python-only deployment.
+- **Railway/container:** use `Dockerfile.http` and `railway-hybrid.json`; the image builds and bundles JTE and PumbaaDev.
+- `XYNX_LUAU_ENGINE_ORDER=jte,pumbaa,python` controls the Roblox Luau backend order.
+- `XYNX_JTE_DECOMPILER_BIN` and `XYNX_PUMBAA_DECOMPILER_BIN` override executable paths.
 - `XYNX_ENGINE_TIMEOUT` sets the per-native-engine timeout (default 55 seconds).
 - Set `REDIS_URL` for shared API queue admission across replicas.
 
-The root `railway.json` and WebSocket deployment are kept separate from the hybrid HTTP deployment.
+## Auto detection
+
+Auto mode recognises standard Lua bytecode by the `\x1bLua` signature and version byte, and LuaJIT by the `\x1bLJ` signature. Other bytecode is routed to Roblox Luau. For best results, select the exact dialect when known.
 
 ## Limitations
 
-Bytecode does not retain every detail of the original source. Reconstruction quality depends on bytecode version, debug metadata, opcode layout, and each engine's implementation. The Python fallback is best-effort and is not equivalent to the native engines. Real production behavior still requires building the Docker image and testing representative Roblox bytecode on the target host.
+Bytecode does not retain every detail of the original source. Names, comments, formatting and some type details may be missing. Reconstruction quality depends on bytecode version, debug metadata, compiler settings and engine implementation. Test the Docker image with representative samples before production use.
 
-Xynx processes bytecode supplied by the user; it does not connect to Roblox clients or retrieve private/server-only scripts. Use only files you own or are authorized to inspect.
-
-## Local development
-
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
-```
-
-Open `http://127.0.0.1:8000`.
+Xynx processes bytecode supplied by the user. It does not connect to Roblox clients or retrieve private/server-only scripts. Use only files you own or are authorised to inspect.

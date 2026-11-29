@@ -1,0 +1,5 @@
+source-projects/
+optional-wasm-engine/
+__pycache__/
+*.pyc
+.venv/

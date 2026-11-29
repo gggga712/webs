@@ -27,7 +27,7 @@ from parser import build_cfg, build_ssa, type_metadata_report, decompile as pyth
 from engines.luau_backends import decompile_luau as hybrid_luau_decompile, engine_status as luau_engine_status
 from cleaner import offline_clean
 
-VERSION = "7.1.0"
+VERSION = "7.2.0"
 # Vercel has a hard request-body ceiling around 4.5 MB. The standalone ASGI
 # deployment can accept 8 MB JSON bodies and up to 6 MiB decoded bytecode.
 ON_VERCEL = bool(os.getenv("VERCEL"))
@@ -194,10 +194,6 @@ class CleanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: str = Field(min_length=1, max_length=5_000_000)
     mode: str = Field(default="offline", pattern="^offline$")
-    provider: str | None = None
-    model: str | None = None
-    comments: str | None = Field(default=None, pattern="^(none|light|detailed)$")
-    no_cache: bool = False
 
 
 class CompileRequest(BaseModel):
@@ -501,17 +497,15 @@ async def api_clean(request: Request):
         payload = CleanRequest.model_validate_json(raw)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
-    if payload.mode == "offline":
-        cleaned, stats = offline_clean(payload.source)
-        return JSONResponse({
-            "source": cleaned,
-            "mode": "offline",
-            "provider": "offline",
-            "renamed": stats.get("renamed", 0),
-            "comments": stats.get("comments_added", 0),
-            "rename_map": stats.get("rename_map", {}),
-        })
-    raise HTTPException(status_code=400, detail="Only offline Luau source cleanup is available")
+    cleaned, stats = offline_clean(payload.source)
+    return JSONResponse({
+        "source": cleaned,
+        "mode": "offline",
+        "provider": "offline",
+        "renamed": stats.get("renamed", 0),
+        "comments": stats.get("comments_added", 0),
+        "rename_map": stats.get("rename_map", {}),
+    })
 
 
 @app.post("/api/compile")

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Luau Decompiler Web</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-hover: #79b8ff;
+      --danger: #f85149;
+      --success: #3fb950;
+      --drop-active: #1f6feb33;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    header h1 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    header .badge {
+      font-size: 0.7rem;
+      background: #238636;
+      color: white;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-weight: 500;
+    }
+
+    .status {
+      margin-left: auto;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      overflow: hidden;
+    }
+
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 32px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: #0d1117;
+    }
+
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      border-color: var(--accent);
+      background: var(--drop-active);
+    }
+
+    .drop-zone .icon {
+      font-size: 2.5rem;
+      margin-bottom: 8px;
+    }
+
+    .drop-zone p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.4;
+    }
+
+    .drop-zone strong {
+      color: var(--text);
+    }
+
+    input[type="file"] { display: none; }
+
+    .info {
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .info code {
+      background: #21262d;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+    }
+
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn:hover { background: var(--accent-hover); }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-secondary:hover {
+      background: #21262d;
+      border-color: var(--muted);
+    }
+
+    .editor-wrap {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
+    .editor-toolbar {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.85rem;
+    }
+
+    #editor {
+      flex: 1;
+      width: 100%;
+    }
+
+    .warning {
+      background: #3d1f1f;
+      border: 1px solid #f8514933;
+      color: #ffa198;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+
+    @media (max-width: 800px) {
+      main {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+      .sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Luau Decompiler Web</h1>
+    <span class="badge">parser · disasm · CFG · cleaner</span>
+    <span class="status" id="status">Ready</span>
+  </header>
+
+  <main>
+    <aside class="sidebar">
+      <div class="drop-zone" id="dropZone">
+        <div class="icon">📄</div>
+        <p><strong>Перетащи .luauc / .bin</strong><br>или нажми, чтобы выбрать файл</p>
+      </div>
+      <input type="file" id="fileInput" accept=".luauc,.bin,.luac,application/octet-stream" />
+
+      <button class="btn" id="decompileBtn" disabled>Декомпилировать</button>
+      <button class="btn btn-secondary" id="copyBtn" disabled>Скопировать код</button>
+
+      <div class="warning">
+        ⚠️ Только для своих скриптов и обучения.<br>
+        Серверные скрипты Roblox <strong>недоступны</strong> клиенту.
+      </div>
+
+      <div class="info">
+        <p>API: <code>POST /decompile</code></p>
+        <p>По умолчанию бэкенд: <code>http://localhost:8000</code></p>
+        <p style="margin-top:8px">
+          Как получить байткод:<br>
+          <code>getscriptbytecode(script)</code><br>
+          или <code>saveinstance()</code>
+        </p>
+      </div>
+    </aside>
+
+    <div class="editor-wrap">
+      <div class="editor-toolbar">
+        <span id="fileInfo">Файл не выбран</span>
+      </div>
+      <div id="editor"></div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.0/min/vs/loader.js"></script>
+  <script>
+    const API_URL = "http://localhost:8000/decompile";
+
+    let editor;
+    let currentFile = null;
+
+    require.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.0/min/vs" } });
+    require(["vs/editor/editor.main"], function () {
+      editor = monaco.editor.create(document.getElementById("editor"), {
+        value: "-- Перетащи файл .luauc сюда или выбери через кнопку\n-- Результат декомпиляции появится здесь\n",
+        language: "lua",
+        theme: "vs-dark",
+        automaticLayout: true,
+        fontSize: 14,
+        minimap: { enabled: true },
+        scrollBeyondLastLine: false,
+        wordWrap: "on",
+      });
+    });
+
+    const dropZone = document.getElementById("dropZone");
+    const fileInput = document.getElementById("fileInput");
+    const decompileBtn = document.getElementById("decompileBtn");
+    const copyBtn = document.getElementById("copyBtn");
+    const statusEl = document.getElementById("status");
+    const fileInfo = document.getElementById("fileInfo");
+
+    function setStatus(text, isError = false) {
+      statusEl.textContent = text;
+      statusEl.style.color = isError ? "var(--danger)" : "var(--muted)";
+    }
+
+    function handleFile(file) {
+      if (!file) return;
+      currentFile = file;
+      fileInfo.textContent = `${file.name}  (${(file.size / 1024).toFixed(1)} KB)`;
+      decompileBtn.disabled = false;
+      setStatus("Файл готов к декомпиляции");
+    }
+
+    dropZone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      handleFile(e.dataTransfer.files[0]);
+    });
+
+    decompileBtn.addEventListener("click", async () => {
+      if (!currentFile) return;
+
+      decompileBtn.disabled = true;
+      setStatus("Декомпиляция…");
+
+      const form = new FormData();
+      form.append("file", currentFile);
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          body: form,
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || res.statusText);
+        }
+
+        const data = await res.json();
+        editor.setValue(data.code || "-- empty result");
+        copyBtn.disabled = false;
+        setStatus(`Готово · ${data.size} bytes`);
+      } catch (err) {
+        editor.setValue(`-- Ошибка:\n-- ${err.message}\n\n-- Убедись, что бэкенд запущен:\n-- cd backend && uvicorn main:app --reload`);
+        setStatus("Ошибка", true);
+      } finally {
+        decompileBtn.disabled = false;
+      }
+    });
+
+    copyBtn.addEventListener("click", () => {
+      const text = editor.getValue();
+      navigator.clipboard.writeText(text).then(() => {
+        setStatus("Скопировано в буфер");
+        setTimeout(() => setStatus("Ready"), 1500);
+      });
+    });
+  </script>
+</body>
+</html>

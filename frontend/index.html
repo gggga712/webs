@@ -257,13 +257,7 @@
         <div class="panel">
           <div class="panel-head"><span class="label">Bytecode upload</span></div>
           <div class="panel-body">
-            <div class="field">
-              <label class="label" for="dialect">Language / dialect</label>
-              <select id="dialect">
-                <option value="auto">Auto detect Luau</option>
-                <option value="luau">Luau / Roblox</option>
-              </select>
-            </div>
+            <div class="field"><div class="label">Output format</div><div class="val">Luau (.luau) — Roblox</div></div>
             <div class="mode-tabs" role="group" aria-label="Bytecode input mode">
               <button type="button" data-mode="file" aria-pressed="true">File</button>
               <button type="button" data-mode="encoded" aria-pressed="false">Hex / Base64</button>
@@ -333,7 +327,7 @@
       <div class="panel field"><div class="label">Primary response</div><div class="val">Plain text, or JSON {data} when options are supplied</div></div>
     </div>
     <h3>POST /decompile</h3>
-    <p>Send Base64 bytecode in <code>script</code>. The optional <code>dialect</code> selects a supported Lua bytecode dialect. The optional <code>options</code> object is passed to the engine and switches the response to JSON <code>{"data":"..."}</code>.</p>
+    <p>Send Base64 bytecode in <code>script</code>. The API accepts Roblox Luau bytecode only and always returns Luau source. The optional <code>options</code> object is passed to the engine and switches the response to JSON <code>{"data":"..."}</code>.</p>
     <div class="pre-wrap"><pre class="block" id="req">{
   "script": "&lt;base64-encoded-bytecode&gt;",
   "dialect": "luau",
@@ -365,8 +359,8 @@
     <div class="pre-wrap"><pre class="block" id="curl-health"></pre><button data-copy="curl-health">Copy</button></div>
     <h3>Headers and query parameters</h3>
     <p><code>Content-Type: application/json</code> is used for JSON. Send raw bytecode to <code>/konstant/decompile</code> as binary or <code>text/plain</code>. <code>Authorization: Bearer &lt;token&gt;</code> is only required when the upstream engine is protected.</p>
-    <p>Query parameters: this Vercel build accepts <code>dialect=auto</code> or <code>dialect=luau</code>. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is available at <code>/api/disassemble</code>.</p>
-    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Classic Lua 5.x and LuaJIT routes require a separately hosted compatible WASM service configured with <code>WASM_URL</code>. <code>/api/disassemble</code> and <code>/api/cfg</code> support Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
+    <p>This service is Luau-only; requests are interpreted as Roblox Luau bytecode. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is available at <code>/api/disassemble</code>.</p>
+    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Classic Lua 5.x and LuaJIT bytecode are not supported. <code>/api/disassemble</code> and <code>/api/cfg</code> support Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
     <h3>Toolkit requests</h3>
     <p>Disassemble Luau bytecode:</p>
     <div class="pre-wrap"><pre class="block" id="curl-disasm"></pre><button data-copy="curl-disasm">Copy</button></div>
@@ -431,7 +425,6 @@
     ["POST", "/api/decompile", 'JSON {"script":"<base64>","options"?}', "JSON {data, queuePosition}"],
     ["POST", "/v1/decompile, /v4/decompile, /bytefall/decompile", "Same as /decompile", "Plain text; Luau on this deployment"],
     ["POST", "/luau/decompile", "Base64 text or JSON; Luau only", "Plain text"],
-    ["POST", "/lua/decompile", "Base64 text or JSON; Luau here, Lua requires external WASM", "Plain text"],
     ["POST", "/konstant/decompile", "Raw bytecode bytes", "Plain text; Luau on this deployment"],
     ["POST", "/api/disassemble", "JSON {bytecodeBase64} or {bytecode}", "Plain-text Luau disassembly"],
     ["POST", "/api/cfg", "JSON {bytecodeBase64} or {script}", "Structured CFG + prototype metadata"],

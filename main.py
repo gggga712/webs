@@ -44,7 +44,7 @@ INDEX_FILE = BASE_DIR / "frontend" / "index.html"
 
 app = FastAPI(
     title="Xynx Decompiler 7v",
-    description="Roblox Luau bytecode analysis, disassembly, CFG and cleaner. Optional Lua-family engines can be configured separately.",
+    description="Roblox Luau bytecode decompilation, disassembly, CFG and source cleanup.",
     version=VERSION,
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
@@ -203,7 +203,7 @@ class DecompileOptions(BaseModel):
 class CleanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: str = Field(min_length=1, max_length=5_000_000)
-    mode: str = Field(default="offline", pattern="^(offline|rename|rewrite)$")
+    mode: str = Field(default="offline", pattern="^offline$")
     provider: str | None = None
     model: str | None = None
     comments: str | None = Field(default=None, pattern="^(none|light|detailed)$")
@@ -343,82 +343,8 @@ def _wasm_base_url() -> str | None:
     return f"http://{host}:{port}" if host else None
 
 
-def _better_base_url() -> str | None:
-    explicit = os.getenv("BETTERDECOMPILER_URL", "").strip()
-    if explicit:
-        return explicit.rstrip("/")
-    host, port = os.getenv("BETTERDECOMPILER_HOST", "").strip(), os.getenv("BETTERDECOMPILER_PORT", "10000").strip()
-    return f"http://{host}:{port}" if host else None
-
-
-async def _call_wasm(data: bytes, dialect: str, options: dict[str, Any], path: str = "/decompile") -> httpx.Response:
-    base = _wasm_base_url()
-    if not base:
-        raise HTTPException(status_code=503, detail="WASM engine is not configured")
-    payload = {
-        "script": base64.b64encode(data).decode("ascii"),
-        "dialect": dialect,
-        "options": options,
-    }
-    headers = {"Content-Type": "application/json"}
-    token = os.getenv("WASM_TOKEN", "")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=5.0)) as client:
-            return await client.post(f"{base}{path}", json=payload, headers=headers)
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"WASM engine unreachable: {type(exc).__name__}")
-
-
-async def _call_better_clean(req: CleanRequest) -> dict[str, Any]:
-    base = _better_base_url()
-    if not base:
-        raise HTTPException(status_code=503, detail="BetterDecompiler service is not configured")
-    payload: dict[str, Any] = {
-        "source": req.source,
-        "mode": req.mode,
-        "no_cache": req.no_cache,
-    }
-    for key in ("provider", "model", "comments"):
-        value = getattr(req, key)
-        if value:
-            payload[key] = value
-    headers = {"Content-Type": "application/json"}
-    token = os.getenv("BETTERDECOMPILER_TOKEN", "")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=5.0)) as client:
-            response = await client.post(f"{base}/v1/clean", json=payload, headers=headers)
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"BetterDecompiler unreachable: {type(exc).__name__}")
-    if response.status_code >= 400:
-        detail = response.text[:500]
-        raise HTTPException(status_code=response.status_code, detail=detail or "BetterDecompiler failed")
-    try:
-        return response.json()
-    except ValueError:
-        raise HTTPException(status_code=502, detail="BetterDecompiler returned invalid JSON")
-
-
 async def _render_engine_status() -> dict[str, Any]:
-    result: dict[str, Any] = {"python_luau_parser": True, "luau_backends": luau_engine_status(), "wasm": {"ok": False}, "betterdecompiler": {"ok": False}}
-    wasm = _wasm_base_url()
-    better = _better_base_url()
-    async with httpx.AsyncClient(timeout=httpx.Timeout(3.0, connect=1.5)) as client:
-        if wasm:
-            try:
-                r = await client.get(f"{wasm}/health")
-                result["wasm"] = r.json() if r.status_code == 200 else {"ok": False, "status": r.status_code}
-            except Exception:
-                result["wasm"] = {"ok": False, "error": "unreachable"}
-        if better:
-            try:
-                r = await client.get(f"{better}/v1/health")
-                result["betterdecompiler"] = r.json() if r.status_code == 200 else {"ok": False, "status": r.status_code}
-            except Exception:
-                result["betterdecompiler"] = {"ok": False, "error": "unreachable"}
+    result: dict[str, Any] = {"python_luau_parser": True, "luau_backends": luau_engine_status()}
     return result
 
 
@@ -457,20 +383,9 @@ async def health():
 async def languages():
     wasm_available = bool(_wasm_base_url())
     languages_list = [
-        {"id": "auto", "name": "Auto detect Luau", "dialect": "auto"},
-        {"id": "luau", "name": "Luau / Roblox", "dialect": "luau"},
+        {"id": "auto", "name": "Roblox Luau (auto)", "dialect": "auto"},
+        {"id": "luau", "name": "Roblox Luau", "dialect": "luau"},
     ]
-    if wasm_available:
-        languages_list = [
-            {"id": "auto", "name": "Auto detect", "dialect": "auto"},
-            {"id": "lua51", "name": "Lua 5.1", "dialect": "lua5.1"},
-            {"id": "lua52", "name": "Lua 5.2", "dialect": "lua5.2"},
-            {"id": "lua53", "name": "Lua 5.3", "dialect": "lua5.3"},
-            {"id": "lua54", "name": "Lua 5.4", "dialect": "lua5.4"},
-            {"id": "lua55", "name": "Lua 5.5", "dialect": "lua5.5"},
-            {"id": "luajit", "name": "LuaJIT", "dialect": "luajit"},
-            {"id": "luau", "name": "Luau / Roblox", "dialect": "luau"},
-        ]
     return {
         "service": "Xynx Decompiler 7v",
         "version": VERSION,
@@ -485,12 +400,12 @@ async def languages():
             {"method": "POST", "route": "/api/decompile", "body": 'JSON {"script":"<base64>","options"?}', "response": "JSON {data, queuePosition} with legacy ok/output aliases"},
             {"method": "POST", "route": "/v1/decompile, /v4/decompile, /bytefall/decompile", "body": "Same as /decompile", "response": "Plain text"},
             {"method": "POST", "route": "/luau/decompile", "body": "Base64 or JSON; Luau only", "response": "Plain text"},
-            {"method": "POST", "route": "/lua/decompile", "body": "Base64 or JSON with dialect", "response": "Plain text"},
+
             {"method": "POST", "route": "/konstant/decompile", "body": "Raw bytes or Base64 text", "response": "Plain text"},
             {"method": "POST", "route": "/api/disassemble", "body": 'JSON {"bytecodeBase64"} / {"bytecode"}', "response": "Plain-text Luau disassembly"},
             {"method": "POST", "route": "/api/cfg", "body": 'JSON {"bytecodeBase64"} / {"script"}', "response": "Structured CFG and prototype JSON"},
             {"method": "POST", "route": "/api/ssa", "body": "JSON {script, options.renamingType?}", "response": "Conservative register SSA and type metadata report"},
-            {"method": "POST", "route": "/api/clean", "body": 'JSON {"source", "mode"?}', "response": "Offline cleaner or BetterDecompiler result JSON"},
+            {"method": "POST", "route": "/api/clean", "body": 'JSON {"source", "mode"?}', "response": "Offline Luau source cleanup JSON"},
             {"method": "POST", "route": "/api/compile", "body": 'JSON {"source", "filename"?}', "response": "JSON {ok, bytecodeBase64}; Luau only"},
             {"method": "POST", "route": "/upload", "body": "multipart/form-data file", "response": "JSON {data, meta}"},
         ],
@@ -502,7 +417,7 @@ def _effective_dialect(data: bytes, requested: str) -> str:
     """Identify Luau chunks from their leading version byte; Lua chunks start with ESC + Lua signature."""
     if requested == "auto":
         return "luau"
-    return requested
+    return "luau"
 
 
 async def _decompile_route(request: Request, output: str, forced_dialect: str | None = None):
@@ -519,14 +434,7 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"Luau decompilation failed: {exc}")
     else:
-        response = await _call_wasm(data, dialect, options)
-        if response.status_code >= 400:
-            try:
-                detail = response.json().get("error", response.text)
-            except Exception:
-                detail = response.text
-            raise HTTPException(status_code=response.status_code, detail=detail)
-        source = response.text
+        raise HTTPException(status_code=400, detail="Xynx accepts Roblox Luau bytecode only")
     if output == "dual" and is_json and (options_present or "application/json" in (request.headers.get("accept") or "").lower()):
         return JSONResponse({"data": source, "meta": {"version": VERSION, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "filename": filename}})
     return PlainTextResponse(source, media_type="text/plain; charset=utf-8")
@@ -638,7 +546,7 @@ async def api_clean(request: Request):
             "comments": stats.get("comments_added", 0),
             "rename_map": stats.get("rename_map", {}),
         })
-    return JSONResponse(await _call_better_clean(payload))
+    raise HTTPException(status_code=400, detail="Only offline Luau source cleanup is available")
 
 
 @app.post("/api/compile")

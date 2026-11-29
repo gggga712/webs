@@ -1,8 +1,10 @@
-# Xynx Decompiler API
+# Xynx Decompiler API — Luau only
 
 ## Canonical HTTP endpoint
 
 `POST https://xynxdecompile.vercel.app/api/decompile`
+
+The API accepts Roblox Luau bytecode only and returns Luau source. Saved source files should use the `.luau` extension. The legacy `dialect` field may be omitted or set to `luau`/`auto`; other dialects are rejected.
 
 Request:
 
@@ -105,8 +107,7 @@ result of an already-running job; it does not terminate its worker thread.
 The WebSocket queue is also process-local and requires one replica unless
 replaced with shared coordination.
 
-The WebSocket worker currently uses the bundled Luau parser. The HTTP API's
-optional Lua-family WASM engine is not wired into this WebSocket worker.
+The WebSocket worker uses the bundled Luau parser. This deployment does not expose Lua 5.x or LuaJIT output modes.
 
 ## Existing HTTP API
 

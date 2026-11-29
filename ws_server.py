@@ -1,7 +1,6 @@
 """Standalone WebSocket API for Xynx Decompiler.
 
-Deploy this ASGI app on a WebSocket-capable host (Railway, Render, etc.).
-The canonical HTTP API remains on Vercel at /api/decompile.
+Run on a WebSocket-capable ASGI host. The canonical HTTP API remains on Vercel.
 """
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from starlette.websockets import WebSocketState
 
 from parser import decompile
 
@@ -27,7 +26,7 @@ MAX_PENDING_PER_IP = int(os.getenv("WS_QUEUE_PER_IP", "5"))
 IDLE_TIMEOUT_SECONDS = int(os.getenv("WS_IDLE_TIMEOUT_SECONDS", "35"))
 B64_RE = re.compile(r"^[A-Za-z0-9+/_-]+={0,2}$")
 
-app = FastAPI(title="Xynx Decompiler WebSocket API", version="1.0.0")
+app = FastAPI(title="Xynx Decompiler WebSocket API", version="1.1.0")
 
 
 @dataclass
@@ -54,22 +53,27 @@ jobs: dict[str, Job] = {}
 send_locks: dict[str, asyncio.Lock] = {}
 
 
-async def send_json(job: Job, payload: dict[str, Any]) -> None:
-    if job.websocket.client_state.name != "CONNECTED":
+async def send_text(websocket: WebSocket, connection_id: str, payload: dict[str, Any]) -> None:
+    if websocket.client_state != WebSocketState.CONNECTED:
         return
-    lock = send_locks.setdefault(job.connection_id, asyncio.Lock())
+    lock = send_locks.setdefault(connection_id, asyncio.Lock())
     async with lock:
-        try:
-            await job.websocket.send_text(json.dumps(payload, ensure_ascii=False))
-        except Exception:
-            pass
+        if websocket.client_state == WebSocketState.CONNECTED:
+            try:
+                await websocket.send_text(json.dumps(payload, ensure_ascii=False))
+            except (RuntimeError, WebSocketDisconnect):
+                pass
+
+
+async def send_job(job: Job, payload: dict[str, Any]) -> None:
+    await send_text(job.websocket, job.connection_id, payload)
 
 
 def decode_script(value: Any) -> bytes:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Missing Base64 script")
-    compact = re.sub(r"\\s+", "", value).replace("-", "+").replace("_", "/")
-    if not B64_RE.fullmatch(compact):
+    compact = re.sub(r"\s+", "", value).replace("-", "+").replace("_", "/")
+    if not B64_RE.fullmatch(compact) or len(compact) % 4 == 1:
         raise ValueError("Invalid Base64 script")
     compact += "=" * ((4 - len(compact) % 4) % 4)
     try:
@@ -83,54 +87,65 @@ def decode_script(value: Any) -> bytes:
     return raw
 
 
-async def process_queue(ip: str, state: IPQueue) -> None:
-    while state.pending:
-        job = state.pending.popleft()
-        state.running = job
-        if job.cancelled:
-            jobs.pop(job.key, None)
-            state.running = None
-            continue
-        try:
-            source = await asyncio.to_thread(decompile, job.bytecode, options=job.options)
-            if not job.cancelled:
-                response = {"data": source, "queuePosition": job.queue_position}
-                if job.request_id is not None:
-                    response["id"] = job.request_id
-                await send_json(job, response)
-        except asyncio.CancelledError:
-            if not job.cancelled:
-                job.cancelled = True
-                response = {"error": "CANCELLED"}
-                if job.request_id is not None:
-                    response["id"] = job.request_id
-                await send_json(job, response)
-            raise
-        except Exception as exc:
-            response = {"error": "Invalid bytecode"}
-            if job.request_id is not None:
-                response["id"] = job.request_id
-            await send_json(job, response)
-        finally:
-            jobs.pop(job.key, None)
-            state.running = None
+def response_error(message: str, request_id: int | None = None) -> dict[str, Any]:
+    result: dict[str, Any] = {"error": message}
+    if request_id is not None:
+        result["id"] = request_id
+    return result
 
-    if queues.get(ip) is state:
-        queues.pop(ip, None)
+
+async def process_queue(ip: str, state: IPQueue) -> None:
+    try:
+        while state.pending:
+            job = state.pending.popleft()
+            state.running = job
+            if job.cancelled:
+                jobs.pop(job.key, None)
+                state.running = None
+                continue
+            try:
+                source = await asyncio.to_thread(decompile, job.bytecode, options=job.options)
+                if not job.cancelled:
+                    response = {"data": source, "queuePosition": job.queue_position}
+                    if job.request_id is not None:
+                        response["id"] = job.request_id
+                    await send_job(job, response)
+            except asyncio.CancelledError:
+                raise
+            except ValueError:
+                if not job.cancelled:
+                    await send_job(job, response_error("Invalid bytecode", job.request_id))
+                    if job.websocket.client_state == WebSocketState.CONNECTED:
+                        try:
+                            await job.websocket.close(code=4002, reason="Invalid bytecode")
+                        except RuntimeError:
+                            pass
+            except Exception:
+                if not job.cancelled:
+                    await send_job(job, response_error("Decompilation process failed", job.request_id))
+            finally:
+                jobs.pop(job.key, None)
+                state.running = None
+    finally:
+        state.running = None
+        if queues.get(ip) is state:
+            if state.pending:
+                state.worker = asyncio.create_task(process_queue(ip, state))
+            else:
+                queues.pop(ip, None)
 
 
 def get_client_ip(websocket: WebSocket) -> str:
-    # Only trust forwarded headers when set by the hosting platform's proxy.
+    # Forwarded headers are expected to be set by the trusted hosting proxy.
     forwarded = websocket.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
     return forwarded or (websocket.client.host if websocket.client else "unknown")
 
 
 async def cancel_job(websocket: WebSocket, connection_id: str, request_id: Any) -> None:
     if isinstance(request_id, bool) or not isinstance(request_id, int):
-        await websocket.send_text(json.dumps({"error": "Cancel id must be an integer"}))
+        await send_text(websocket, connection_id, {"error": "Cancel id must be an integer"})
         return
-    key = f"{connection_id}:{request_id}"
-    job = jobs.get(key)
+    job = jobs.get(f"{connection_id}:{request_id}")
     if job is None:
         return
     job.cancelled = True
@@ -139,17 +154,22 @@ async def cancel_job(websocket: WebSocket, connection_id: str, request_id: Any) 
         return
     try:
         state.pending.remove(job)
+        jobs.pop(job.key, None)
     except ValueError:
-        # A running to_thread call cannot be forcibly stopped; suppress its result.
+        # A synchronous worker thread cannot be force-stopped; its result is suppressed.
         pass
-    response = {"error": "CANCELLED", "id": request_id}
-    await websocket.send_text(json.dumps(response))
+    await send_job(job, response_error("CANCELLED", request_id))
 
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "service": "xynx-websocket", "maxMessageBytes": MAX_MESSAGE_BYTES,
-            "maxPendingPerIp": MAX_PENDING_PER_IP, "idleTimeoutSeconds": IDLE_TIMEOUT_SECONDS}
+    return {
+        "ok": True,
+        "service": "xynx-websocket",
+        "maxMessageBytes": MAX_MESSAGE_BYTES,
+        "maxPendingPerIp": MAX_PENDING_PER_IP,
+        "idleTimeoutSeconds": IDLE_TIMEOUT_SECONDS,
+    }
 
 
 @app.websocket("/connect")
@@ -165,7 +185,6 @@ async def websocket_api(websocket: WebSocket):
             except asyncio.TimeoutError:
                 await websocket.close(code=1000, reason="Idle timeout")
                 break
-
             if frame.get("type") == "websocket.disconnect":
                 break
             if frame.get("bytes") is not None:
@@ -179,48 +198,48 @@ async def websocket_api(websocket: WebSocket):
             if raw == "ping":
                 await websocket.send_text("pong")
                 continue
-
             try:
                 payload = json.loads(raw)
             except json.JSONDecodeError:
-                await websocket.send_text(json.dumps({"error": "Malformed JSON"}))
+                await send_text(websocket, connection_id, {"error": "Malformed JSON"})
                 continue
             if not isinstance(payload, dict):
-                await websocket.send_text(json.dumps({"error": "Envelope must be a JSON object"}))
+                await send_text(websocket, connection_id, {"error": "Envelope must be a JSON object"})
                 continue
-
             if payload.get("cancel") is True:
                 await cancel_job(websocket, connection_id, payload.get("id"))
                 continue
 
             request_id = payload.get("id")
             if request_id is not None and (isinstance(request_id, bool) or not isinstance(request_id, int)):
-                await websocket.send_text(json.dumps({"error": "id must be an integer"}))
+                await send_text(websocket, connection_id, {"error": "id must be an integer"})
                 continue
-            encoded = payload.get("script") or payload.get("data") or payload.get("bytecode")
+            encoded = payload.get("script")
+            if encoded is None:
+                encoded = payload.get("data")
+            if encoded is None:
+                encoded = payload.get("bytecode")
             try:
                 bytecode = decode_script(encoded)
             except ValueError as exc:
-                await websocket.send_text(json.dumps({"error": str(exc)}))
-                continue
+                await websocket.close(code=4000, reason=str(exc)[:120])
+                break
             options = payload.get("options", {})
             if not isinstance(options, dict):
-                await websocket.send_text(json.dumps({"error": "options must be an object"}))
+                await send_text(websocket, connection_id, {"error": "options must be an object"})
                 continue
 
             state = queues.setdefault(ip, IPQueue())
-            if len(state.pending) >= MAX_PENDING_PER_IP:
-                response = {"error": "QUEUE_FULL"}
-                if request_id is not None:
-                    response["id"] = request_id
-                await websocket.send_text(json.dumps(response))
+            depth = len(state.pending) + (1 if state.running is not None else 0)
+            if depth >= MAX_PENDING_PER_IP:
+                await send_text(websocket, connection_id, response_error("QUEUE_FULL", request_id))
                 continue
-
-            key = f"{connection_id}:{request_id if request_id is not None else uuid.uuid4().hex}"
+            key_id = request_id if request_id is not None else uuid.uuid4().hex
+            key = f"{connection_id}:{key_id}"
             if key in jobs:
-                await websocket.send_text(json.dumps({"error": "Duplicate id", "id": request_id}))
+                await send_text(websocket, connection_id, response_error("Duplicate id", request_id))
                 continue
-            job = Job(key, connection_id, websocket, request_id, bytecode, options, len(state.pending))
+            job = Job(key, connection_id, websocket, request_id, bytecode, options, depth)
             state.pending.append(job)
             jobs[key] = job
             if state.worker is None or state.worker.done():
@@ -228,7 +247,6 @@ async def websocket_api(websocket: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        # Remove this connection's queued jobs and suppress any in-flight result.
         for state in list(queues.values()):
             for job in list(state.pending):
                 if job.connection_id == connection_id:

@@ -414,7 +414,7 @@
   const statusEl = $("status"), codeEl = $("code"), recentEl = $("recent");
   const encodedWrap = $("encoded-wrap"), encodedInput = $("encoded-input"), encodedFormat = $("encoded-format");
   const renamingSelect = $("renaming");
-  let file = null, outputText = "", busy = false, inputMode = "file";
+  let file = null, outputText = "", outputExt = ".luau", busy = false, inputMode = "file";
   const history = [];
 
   $("ep").textContent = API_SHOWN;
@@ -437,7 +437,8 @@
     ["POST", "/decompile", 'JSON {script, dialect?, options?} or Base64 body', "Plain text; JSON {data} when options are supplied"],
     ["POST", "/api/decompile", 'JSON {"script":"<base64>","options"?}', "JSON {data, queuePosition}"],
     ["POST", "/v1/decompile, /v4/decompile, /bytefall/decompile", "Same as /decompile", "Plain text; Luau on this deployment"],
-    ["POST", "/luau/decompile", "Base64 text or JSON; Luau only", "Plain text"],
+    ["POST", "/luau/decompile", "Base64 text or JSON; Luau only", "Plain text .luau"],
+    ["POST", "/lua/decompile", "Base64 text or JSON; auto Lua 5.x / LuaJIT", "Plain text .lua"],
     ["POST", "/konstant/decompile", "Raw bytecode bytes", "Plain text; Luau on this deployment"],
     ["POST", "/api/disassemble", "JSON {bytecodeBase64} or {bytecode}", "Plain-text Luau disassembly"],
     ["POST", "/api/cfg", "JSON {bytecodeBase64} or {script}", "Structured CFG + prototype metadata"],
@@ -587,6 +588,10 @@
       if (!bytes.length) throw new Error("Empty bytecode input.");
       if (bytes.length > MAX_BYTES) throw new Error("Input exceeds the 3 MB limit.");
       const dialect = $("dialect-select").value;
+      const isStandardLua = dialect === "auto"
+        ? (bytes[0] === 0x1b && (bytes[1] === 0x4c || bytes[1] === 0x4a))
+        : dialect !== "luau";
+      outputExt = isStandardLua ? ".lua" : ".luau";
       const options = {
         renamingType: renamingSelect.value === "heuristic" ? "INFER" : "RAW",
         upvalueComment: true,
@@ -656,7 +661,7 @@
     setStatus(ok ? "Copied" : "Copy failed. Select the output manually.", ok ? "ok" : "err")));
   saveBtn.addEventListener("click", () => {
     const baseName = inputMode === "encoded" ? "script" : (file ? file.name.replace(/\.[^.]+$/, "") : "script");
-    const name = baseName + ($("dialect-select").value === "luau" ? ".luau" : ".lua");
+    const name = baseName + outputExt;
     const url = URL.createObjectURL(new Blob([outputText], { type: "text/plain" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: name });
     document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);

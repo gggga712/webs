@@ -56,6 +56,14 @@ Python settings. To serve 8 MiB requests publicly, deploy the HTTP container
 and point a custom API domain/client at its Railway URL; a Railway deployment
 and domain switch are not performed by a GitHub commit.
 
+## Static analysis endpoint
+
+`POST /api/ssa` accepts the same Base64 request envelope as `/api/decompile`.
+It returns conservative register-version analysis plus a type-metadata report.
+Set `options.renamingType` to `RAW` or `INFER`; inference uses debug local
+names only where the bytecode provides them. This endpoint does not claim
+complete SSA or decoded Luau type annotations.
+
 ## WebSocket service
 
 Deploy `ws_server.py` on a WebSocket-capable ASGI host using `Dockerfile`
@@ -79,13 +87,17 @@ limit is 5. Environment overrides: `WS_MAX_MESSAGE_BYTES`,
 
 The bundled `parser.py` is a best-effort educational Luau bytecode parser,
 not a complete Luau decompiler. It parses a subset of bytecode structures,
-lists constants, and disassembles instructions. Its source reconstruction is
-heuristic and does not recover full control flow, expressions, register/SSA
-data flow, scopes, original local names, or complete function bodies.
-Some documented formatting options are accepted and passed through but do
-not yet change output. Type metadata and detailed debug-local/upvalue records
-are currently skipped by the parser, so original parameter types and captured
-upvalue names cannot reliably be emitted.
+lists constants, disassembles instructions, and builds a conservative basic-block CFG.
+The `/api/ssa` endpoint adds limited register-version analysis for a small set
+of opcodes; unknown opcode effects are marked rather than guessed. This is not
+full Luau SSA: dominance frontiers, phi nodes, complete use-def chains, full
+control structures, and reliable source-name reconstruction are not yet implemented.
+Debug local names are used only where valid local debug records exist.
+
+Per-prototype type metadata blobs are preserved and exposed as opaque hex via
+`/api/ssa`; their version-specific internal format is not decoded yet.
+Therefore `parameterTypeAnnotations` cannot reliably emit original parameter types.
+CFG and SSA are analysis scaffolding, not a complete source decompiler.
 
 Python's `asyncio.to_thread` cannot forcibly stop a running synchronous
 decompilation. WebSocket cancellation removes queued work and suppresses the

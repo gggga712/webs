@@ -215,7 +215,9 @@ def _decode_b64(value: str) -> bytes:
     return data
 
 
-async def _read_limited(request: Request, limit: int = MAX_REQUEST_BYTES) -> bytes:
+async def _read_limited(request: Request, limit: int | None = None) -> bytes:
+    if limit is None:
+        limit = MAX_REQUEST_BYTES
     declared = request.headers.get("content-length")
     if declared:
         try:

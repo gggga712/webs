@@ -611,8 +611,23 @@
       }
       const res = await fetch(endpoint, init);
       const responseText = await res.text();
-      if (res.status === 429) throw new Error("Rate limited. Wait a minute and retry.");
-      if (!res.ok) throw new Error(`Server returned ${res.status}. ${responseText.slice(0, 180)}`);
+      if (!res.ok) {
+        let serverMessage = responseText.slice(0, 240);
+        try {
+          const errorPayload = JSON.parse(responseText);
+          if (typeof errorPayload.error === "string") serverMessage = errorPayload.error;
+          else if (typeof errorPayload.detail === "string") serverMessage = errorPayload.detail;
+        } catch (_) { /* Keep the plain-text response for older API versions. */ }
+        if (res.status === 429) {
+          const retryAfter = Number(res.headers.get("Retry-After") || 0);
+          const wait = retryAfter > 0 ? ` Try again in about ${retryAfter} seconds.` : " Wait briefly and retry.";
+          throw new Error(`Too many requests. ${serverMessage}.${wait}`);
+        }
+        if (res.status === 503) throw new Error(`Decompiler temporarily unavailable. ${serverMessage}`);
+        if (res.status === 502 || res.status === 504) throw new Error(`Decompiler engine failed or timed out. ${serverMessage}`);
+        if (res.status === 422 || res.status === 400) throw new Error(`Invalid or unsupported bytecode. ${serverMessage}`);
+        throw new Error(`Server error (${res.status}). ${serverMessage}`);
+      }
       let resultText = responseText;
       if (!disassemble) {
         try {

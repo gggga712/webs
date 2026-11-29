@@ -24,7 +24,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from parser import build_cfg, decompile as python_decompile, disassemble, parse_bytecode
+from parser import build_cfg, build_ssa, type_metadata_report, decompile as python_decompile, disassemble, parse_bytecode
 from cleaner import offline_clean
 
 VERSION = "7.0.0"
@@ -596,6 +596,28 @@ async def api_cfg(request: Request):
         raise HTTPException(status_code=response.status_code, detail=detail)
     return JSONResponse(response.json())
 
+
+@app.post("/api/ssa")
+async def api_ssa(request: Request):
+    data, dialect, options, _filename, _is_json, _options_present = await _extract_input(request)
+    dialect = _effective_dialect(data, dialect)
+    if dialect != "luau":
+        raise HTTPException(status_code=422, detail="SSA analysis currently supports Luau bytecode only")
+    try:
+        bytecode = parse_bytecode(data)
+        renaming = options.get("renamingType", "INFER")
+        if renaming not in ("RAW", "INFER"):
+            raise HTTPException(status_code=400, detail="renamingType must be RAW or INFER")
+        return JSONResponse({
+            "ok": True,
+            "ssa": build_ssa(bytecode, renaming),
+            "typeMetadata": type_metadata_report(bytecode),
+            "engine": "xynx-python-luau",
+        })
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"SSA analysis failed: {exc}")
 
 @app.post("/api/clean")
 async def api_clean(request: Request):

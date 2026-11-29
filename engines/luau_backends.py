@@ -35,10 +35,10 @@ def _read_source(path: Path) -> str:
     return raw.decode("utf-8-sig")
 
 
-def _run_jte(binary: str, bytecode: bytes) -> str:
+def _run_jte(binary: str, bytecode: bytes, output_suffix: str = '.luau') -> str:
     with tempfile.TemporaryDirectory(prefix="xynx-jte-") as temp:
         input_path = Path(temp) / "input.luac"
-        output_path = Path(temp) / "output.luau"
+        output_path = Path(temp) / ("output" + output_suffix)
         input_path.write_bytes(bytecode)
         result = subprocess.run(
             [binary, str(input_path), str(output_path), "--decompile"],
@@ -96,6 +96,7 @@ def engine_status() -> dict[str, Any]:
         "jte": {"available": bool(jte), "binary": Path(jte).name if jte else None},
         "pumbaa": {"available": bool(pumbaa), "binary": Path(pumbaa).name if pumbaa else None},
         "python": {"available": True, "fallback": True},
+        "lua_family": {"available": bool(jte), "engine": "jte", "supports": ["Lua 5.1", "Lua 5.2", "Lua 5.3", "Lua 5.4", "Lua 5.5", "LuaJIT 2.0", "LuaJIT 2.1"]},
         "xgladius_luauDec": {
             "available": False,
             "reason": "Upstream has no declared license and its current CLI demo does not accept bytecode input.",
@@ -136,3 +137,12 @@ def decompile_luau(
     if failures:
         raise RuntimeError("All configured Luau decompilers failed: " + " | ".join(failures))
     return python_decompile(bytecode, filename=filename, options=options)
+
+
+
+def decompile_standard_lua(bytecode: bytes, *, filename: str | None = None, options: dict[str, Any] | None = None) -> str:
+    """Decompile standard Lua and LuaJIT bytecode through the JTE Rust engine."""
+    binary = _resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler")
+    if not binary:
+        raise RuntimeError("Standard Lua/LuaJIT decompiler is unavailable on this host; deploy the hybrid Docker image.")
+    return _run_jte(binary, bytecode, output_suffix=".lua")

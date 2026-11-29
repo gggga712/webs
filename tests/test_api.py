@@ -143,3 +143,56 @@ def test_auto_detect_luajit_routes_to_jte(monkeypatch):
     assert response.status_code == 200
     assert response.json()["data"] == "-- LuaJIT output"
     assert captured["data"] == bytecode
+
+def test_api_decompile_engine_execution_failure_is_502(monkeypatch):
+    from engines.luau_backends import EngineExecutionError
+
+    def fail(*args, **kwargs):
+        raise EngineExecutionError("private native stderr should not leak")
+
+    monkeypatch.setattr(main, "hybrid_luau_decompile", fail)
+    response = client.post("/api/decompile", json={"script": encoded_sample()})
+    assert response.status_code == 502
+    assert response.json() == {"error": "The decompiler engine could not process this bytecode"}
+    assert "private native stderr" not in response.text
+
+
+def test_api_decompile_missing_engine_is_503(monkeypatch):
+    from engines.luau_backends import EngineUnavailableError
+
+    def fail(*args, **kwargs):
+        raise EngineUnavailableError("internal install path")
+
+    monkeypatch.setattr(main, "hybrid_luau_decompile", fail)
+    response = client.post("/api/decompile", json={"script": encoded_sample()})
+    assert response.status_code == 503
+    assert response.json() == {"error": "The required decompiler engine is not installed on this server"}
+    assert "internal install path" not in response.text
+
+
+def test_api_decompile_unexpected_failure_is_sanitized_500(monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("secret traceback detail")
+
+    monkeypatch.setattr(main, "hybrid_luau_decompile", fail)
+    response = client.post("/api/decompile", json={"script": encoded_sample()})
+    assert response.status_code == 500
+    assert "reference" in response.json()["error"]
+    assert "secret traceback detail" not in response.text
+
+
+def test_api_decompile_queue_limit_includes_retry_after(monkeypatch):
+    monkeypatch.setattr(main, "API_QUEUE_PER_IP", 1)
+    ip = "198.51.100.8"
+    main._api_queue_counts[ip] = 1
+    try:
+        response = client.post(
+            "/api/decompile",
+            json={"script": encoded_sample()},
+            headers={"x-forwarded-for": ip},
+        )
+        assert response.status_code == 429
+        assert response.headers["retry-after"] == "10"
+        assert response.json() == {"error": "Too many queued requests for your IP"}
+    finally:
+        main._api_queue_counts.pop(ip, None)

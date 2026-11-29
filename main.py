@@ -26,10 +26,13 @@ from parser import build_cfg, decompile as python_decompile, disassemble, parse_
 from cleaner import offline_clean
 
 VERSION = "7.0.0"
-# Vercel Functions accept 4.5 MB request bodies by default. JSON Base64 expands
-# bytecode by ~4/3, so keep bytecode at 3 MiB and the full body below 4.3 MiB.
-MAX_BYTES = int(os.getenv("MAX_BYTECODE_BYTES", str(3 * 1024 * 1024)))
-MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(4_300_000)))
+# Vercel has a hard request-body ceiling around 4.5 MB. The standalone ASGI
+# deployment can accept 8 MB JSON bodies and up to 6 MiB decoded bytecode.
+ON_VERCEL = bool(os.getenv("VERCEL"))
+MAX_BYTES = int(os.getenv("MAX_BYTECODE_BYTES", str((3 if ON_VERCEL else 6) * 1024 * 1024)))
+MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(4_300_000 if ON_VERCEL else 8 * 1024 * 1024)))
+API_QUEUE_PER_IP = int(os.getenv("API_QUEUE_PER_IP", "5"))
+API_DECOMPILE_CONCURRENCY = max(1, int(os.getenv("API_DECOMPILE_CONCURRENCY", "1")))
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "30"))
 DIALECTS = {"auto", "lua5.1", "lua5.2", "lua5.3", "lua5.4", "lua5.5", "luajit", "luau"}
 B64_RE = re.compile(r"^[A-Za-z0-9+/_-]+={0,2}$")
@@ -53,6 +56,55 @@ app.add_middleware(
 # Small in-process rate limiter. For multi-instance production deployments, put
 # a shared limiter (e.g. Redis/edge gateway) in front of this service.
 _rate_hits: dict[str, tuple[int, float]] = {}
+
+
+# In-process HTTP queue. Use one Railway replica or replace this with Redis
+# for multi-replica deployments. Vercel instances do not share this state.
+_api_queue_lock = asyncio.Lock()
+_api_queue_counts: dict[str, int] = {}
+_api_decompile_semaphore = asyncio.Semaphore(API_DECOMPILE_CONCURRENCY)
+
+
+def _request_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
+    return forwarded or (request.client.host if request.client else "unknown")
+
+
+async def _api_decompile_queued(
+    request: Request, data: bytes, dialect: str, options: dict[str, Any], filename: str | None
+) -> JSONResponse:
+    ip = _request_ip(request)
+    async with _api_queue_lock:
+        depth = _api_queue_counts.get(ip, 0)
+        if depth >= API_QUEUE_PER_IP:
+            raise HTTPException(status_code=429, detail="Too many queued requests for your IP")
+        _api_queue_counts[ip] = depth + 1
+    try:
+        async with _api_decompile_semaphore:
+            if dialect == "luau":
+                try:
+                    source = await asyncio.to_thread(python_decompile, data, filename=filename, options=options)
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=f"Invalid bytecode: {exc}")
+                except Exception as exc:
+                    raise HTTPException(status_code=500, detail=f"Decompilation process failed: {type(exc).__name__}")
+            else:
+                response = await _call_wasm(data, dialect, options)
+                if response.status_code >= 400:
+                    try:
+                        detail = response.json().get("error", response.text)
+                    except Exception:
+                        detail = response.text
+                    raise HTTPException(status_code=response.status_code, detail=detail)
+                source = response.text
+            return JSONResponse({"data": source, "queuePosition": depth})
+    finally:
+        async with _api_queue_lock:
+            remaining = _api_queue_counts.get(ip, 1) - 1
+            if remaining <= 0:
+                _api_queue_counts.pop(ip, None)
+            else:
+                _api_queue_counts[ip] = remaining
 
 
 @app.exception_handler(HTTPException)
@@ -423,11 +475,10 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
     dialect = _effective_dialect(data, dialect)
     if output == "api":
         options = _normalize_xynx_options(options)
+        return await _api_decompile_queued(request, data, dialect, options, filename)
     if filename:
         options = {**options, "filename": filename}
     if dialect == "luau":
-        # The bundled WASM engine is unluac-oriented; route Luau bytecode to
-        # the native Python Luau parser instead of sending it to the wrong engine.
         try:
             source = python_decompile(data, filename=filename, options=options)
         except Exception as exc:
@@ -441,12 +492,7 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
                 detail = response.text
             raise HTTPException(status_code=response.status_code, detail=detail)
         source = response.text
-    if output == "api":
-        # This Vercel Function processes the request synchronously.
-        # queuePosition=0 indicates immediate handling; no persistent IP queue is used.
-        return JSONResponse({"data": source, "queuePosition": 0})
     if output == "dual" and is_json and (options_present or "application/json" in (request.headers.get("accept") or "").lower()):
-        # Canonical Xynx request (JSON including script + options) -> {data}.
         return JSONResponse({"data": source, "meta": {"version": VERSION, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "filename": filename}})
     return PlainTextResponse(source, media_type="text/plain; charset=utf-8")
 

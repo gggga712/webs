@@ -98,7 +98,11 @@ async def _api_decompile_queued(
     request: Request, data: bytes, dialect: str, options: dict[str, Any], filename: str | None
 ) -> JSONResponse:
     ip = _request_ip(request)
-    redis_client = _redis_queue()
+    try:
+        redis_client = _redis_queue()
+    except (RedisError, ValueError, OSError) as exc:
+        logger.warning("Redis queue configuration unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Shared request queue is misconfigured or unavailable")
     redis_key = "xynx:api:inflight:" + hashlib.sha256(ip.encode("utf-8")).hexdigest()
     if redis_client is not None:
         try:

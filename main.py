@@ -488,6 +488,7 @@ async def languages():
             {"method": "POST", "route": "/konstant/decompile", "body": "Raw bytes or Base64 text", "response": "Plain text"},
             {"method": "POST", "route": "/api/disassemble", "body": 'JSON {"bytecodeBase64"} / {"bytecode"}', "response": "Plain-text Luau disassembly"},
             {"method": "POST", "route": "/api/cfg", "body": 'JSON {"bytecodeBase64"} / {"script"}', "response": "Structured CFG and prototype JSON"},
+            {"method": "POST", "route": "/api/ssa", "body": "JSON {script, options.renamingType?}", "response": "Conservative register SSA and type metadata report"},
             {"method": "POST", "route": "/api/clean", "body": 'JSON {"source", "mode"?}', "response": "Offline cleaner or BetterDecompiler result JSON"},
             {"method": "POST", "route": "/api/compile", "body": 'JSON {"source", "filename"?}', "response": "JSON {ok, bytecodeBase64}; Luau only"},
             {"method": "POST", "route": "/upload", "body": "multipart/form-data file", "response": "JSON {data, meta}"},

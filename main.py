@@ -28,7 +28,7 @@ from parser import build_cfg, build_ssa, type_metadata_report, decompile as pyth
 from engines.luau_backends import decompile_luau as hybrid_luau_decompile, engine_status as luau_engine_status
 from cleaner import offline_clean
 
-VERSION = "7.0.0"
+VERSION = "7.1.0"
 # Vercel has a hard request-body ceiling around 4.5 MB. The standalone ASGI
 # deployment can accept 8 MB JSON bodies and up to 6 MiB decoded bytecode.
 ON_VERCEL = bool(os.getenv("VERCEL"))

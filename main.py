@@ -14,7 +14,6 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-import httpx
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -436,11 +435,6 @@ async def decompile_luau(request: Request):
     return await _decompile_route(request, "text", "luau")
 
 
-@app.post("/lua/decompile")
-async def decompile_lua(request: Request):
-    return await _decompile_route(request, "text")
-
-
 @app.post("/konstant/decompile")
 async def decompile_konstant(request: Request):
     # This route accepts binary bytes, Base64 text, or JSON payloads.
@@ -569,16 +563,10 @@ async def upload(file: UploadFile = File(...)):
     if len(data) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="File exceeds maximum bytecode size")
     options: dict[str, Any] = {}
-    if _effective_dialect(data, "auto") == "luau":
-        try:
-            source = hybrid_luau_decompile(data, filename=file.filename, options=options)
-        except Exception as exc:
-            raise HTTPException(status_code=422, detail=f"Luau decompilation failed: {exc}")
-    else:
-        response = await _call_wasm(data, "auto", options)
-        if response.status_code >= 400:
-            raise HTTPException(status_code=response.status_code, detail=response.text[:500])
-        source = response.text
+    try:
+        source = hybrid_luau_decompile(data, filename=file.filename, options=options)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Luau decompilation failed: {exc}")
     return JSONResponse({"data": source, "meta": {"filename": file.filename, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "version": VERSION}})
 
 

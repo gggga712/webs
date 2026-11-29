@@ -294,7 +294,7 @@ async def _extract_input(request: Request, forced_dialect: str | None = None) ->
     if options_value is not None and not isinstance(options_value, dict):
         raise HTTPException(status_code=400, detail='"options" must be a JSON object')
     options = options_value if isinstance(options_value, dict) else {}
-    dialect = str(forced_dialect or payload.get("dialect") or options.get("dialect") or request.query_params.get("dialect") or "luau").lower()
+    dialect = str(forced_dialect or payload.get("dialect") or options.get("dialect") or request.query_params.get("dialect") or "auto").lower()
     if dialect not in DIALECTS:
         raise HTTPException(status_code=400, detail=f"Unsupported dialect. Choose: {', '.join(sorted(DIALECTS))}")
     if forced_dialect == "luau" and payload.get("dialect") not in (None, "luau"):

@@ -19,6 +19,14 @@ ENGINE_TIMEOUT_SECONDS = max(5, int(os.getenv("XYNX_ENGINE_TIMEOUT", "55")))
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
 
 
+class EngineUnavailableError(RuntimeError):
+    """Raised when a required native decompiler is not installed."""
+
+
+class EngineExecutionError(RuntimeError):
+    """Raised when an installed native decompiler cannot process the input."""
+
+
 def _resolve_binary(env_name: str, default_name: str) -> str | None:
     configured = os.getenv(env_name, "").strip()
     candidate = configured or default_name
@@ -31,7 +39,7 @@ def _resolve_binary(env_name: str, default_name: str) -> str | None:
 def _read_source(path: Path) -> str:
     raw = path.read_bytes()
     if not raw or len(raw) > MAX_SOURCE_BYTES:
-        raise RuntimeError("engine returned empty or oversized source")
+        raise EngineExecutionError("engine returned empty or oversized source")
     return raw.decode("utf-8-sig")
 
 
@@ -50,7 +58,7 @@ def _run_jte(binary: str, bytecode: bytes, output_suffix: str = '.luau') -> str:
         )
         if result.returncode != 0 or not output_path.is_file():
             detail = result.stderr.decode("utf-8", "replace")[-1200:]
-            raise RuntimeError(f"jte backend exited {result.returncode}: {detail}")
+            raise EngineExecutionError(f"JTE backend exited {result.returncode}: {detail}")
         return _read_source(output_path)
 
 
@@ -68,11 +76,11 @@ def _run_pumbaa(binary: str, bytecode: bytes) -> str:
         )
         if result.returncode != 0:
             detail = result.stderr.decode("utf-8", "replace")[-1200:]
-            raise RuntimeError(f"Pumbaa backend exited {result.returncode}: {detail}")
+            raise EngineExecutionError(f"Pumbaa backend exited {result.returncode}: {detail}")
         if not result.stdout:
-            raise RuntimeError("Pumbaa backend returned no source")
+            raise EngineExecutionError("Pumbaa backend returned no source")
         if len(result.stdout) > MAX_SOURCE_BYTES:
-            raise RuntimeError("Pumbaa backend returned oversized source")
+            raise EngineExecutionError("Pumbaa backend returned oversized source")
         return result.stdout.decode("utf-8-sig")
 
 
@@ -121,6 +129,10 @@ def decompile_luau(
         if engine == "python":
             try:
                 return python_decompile(bytecode, filename=filename, options=options)
+            except ValueError:
+                # Invalid or unsupported bytecode is a client/input error, not
+                # an internal server failure.
+                raise
             except Exception as exc:
                 failures.append(f"python: {type(exc).__name__}: {exc}")
                 break
@@ -135,7 +147,7 @@ def decompile_luau(
         except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
             failures.append(f"{engine}: {type(exc).__name__}: {exc}")
     if failures:
-        raise RuntimeError("All configured Luau decompilers failed: " + " | ".join(failures))
+        raise EngineExecutionError("All configured Luau decompilers failed: " + " | ".join(failures))
     return python_decompile(bytecode, filename=filename, options=options)
 
 
@@ -144,5 +156,5 @@ def decompile_standard_lua(bytecode: bytes, *, filename: str | None = None, opti
     """Decompile standard Lua and LuaJIT bytecode through the JTE Rust engine."""
     binary = _resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler")
     if not binary:
-        raise RuntimeError("Standard Lua/LuaJIT decompiler is unavailable on this host; deploy the hybrid Docker image.")
+        raise EngineUnavailableError("Standard Lua/LuaJIT decompiler is not installed on this host; deploy the hybrid Docker image.")
     return _run_jte(binary, bytecode, output_suffix=".lua")

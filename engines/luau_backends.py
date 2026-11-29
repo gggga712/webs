@@ -88,11 +88,13 @@ def _engine_order() -> list[str]:
 def engine_status() -> dict[str, Any]:
     jte = _resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler")
     pumbaa = _resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler")
+    available = {"jte": bool(jte), "pumbaa": bool(pumbaa), "python": True}
+    primary = next((name for name in _engine_order() if available.get(name)), "python")
     return {
         "order": _engine_order(),
-        "primary": "jte" if jte else ("pumbaa" if pumbaa else "python"),
-        "jte": {"available": bool(jte), "binary": jte},
-        "pumbaa": {"available": bool(pumbaa), "binary": pumbaa},
+        "primary": primary,
+        "jte": {"available": bool(jte), "binary": Path(jte).name if jte else None},
+        "pumbaa": {"available": bool(pumbaa), "binary": Path(pumbaa).name if pumbaa else None},
         "python": {"available": True, "fallback": True},
         "xgladius_luauDec": {
             "available": False,

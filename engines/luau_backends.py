@@ -1,0 +1,136 @@
+"""Hybrid Luau decompiler runner.
+
+Optional native engines are isolated behind a tiny subprocess adapter. The
+Python parser remains the always-available fallback (including on Vercel).
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any, Callable
+
+from parser import decompile as python_decompile
+
+
+ENGINE_TIMEOUT_SECONDS = max(5, int(os.getenv("XYNX_ENGINE_TIMEOUT", "55")))
+MAX_SOURCE_BYTES = 16 * 1024 * 1024
+
+
+def _resolve_binary(env_name: str, default_name: str) -> str | None:
+    configured = os.getenv(env_name, "").strip()
+    candidate = configured or default_name
+    if os.path.isabs(candidate) or os.sep in candidate:
+        path = Path(candidate)
+        return str(path) if path.is_file() and os.access(path, os.X_OK) else None
+    return shutil.which(candidate)
+
+
+def _read_source(path: Path) -> str:
+    raw = path.read_bytes()
+    if not raw or len(raw) > MAX_SOURCE_BYTES:
+        raise RuntimeError("engine returned empty or oversized source")
+    return raw.decode("utf-8-sig")
+
+
+def _run_jte(binary: str, bytecode: bytes) -> str:
+    with tempfile.TemporaryDirectory(prefix="xynx-jte-") as temp:
+        input_path = Path(temp) / "input.luac"
+        output_path = Path(temp) / "output.luau"
+        input_path.write_bytes(bytecode)
+        result = subprocess.run(
+            [binary, str(input_path), str(output_path), "--decompile"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=ENGINE_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if result.returncode != 0 or not output_path.is_file():
+            detail = result.stderr.decode("utf-8", "replace")[-1200:]
+            raise RuntimeError(f"jte backend exited {result.returncode}: {detail}")
+        return _read_source(output_path)
+
+
+def _run_pumbaa(binary: str, bytecode: bytes) -> str:
+    with tempfile.TemporaryDirectory(prefix="xynx-pumbaa-") as temp:
+        input_path = Path(temp) / "input.luac"
+        input_path.write_bytes(bytecode)
+        result = subprocess.run(
+            [binary, str(input_path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=ENGINE_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.decode("utf-8", "replace")[-1200:]
+            raise RuntimeError(f"Pumbaa backend exited {result.returncode}: {detail}")
+        if not result.stdout:
+            raise RuntimeError("Pumbaa backend returned no source")
+        if len(result.stdout) > MAX_SOURCE_BYTES:
+            raise RuntimeError("Pumbaa backend returned oversized source")
+        return result.stdout.decode("utf-8-sig")
+
+
+def _engine_order() -> list[str]:
+    raw = os.getenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa,python")
+    requested = [name.strip().lower() for name in raw.split(",") if name.strip()]
+    order = [name for name in requested if name in {"jte", "pumbaa", "python"}]
+    if "python" not in order:
+        order.append("python")
+    return order
+
+
+def engine_status() -> dict[str, Any]:
+    jte = _resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler")
+    pumbaa = _resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler")
+    return {
+        "order": _engine_order(),
+        "primary": "jte" if jte else ("pumbaa" if pumbaa else "python"),
+        "jte": {"available": bool(jte), "binary": jte},
+        "pumbaa": {"available": bool(pumbaa), "binary": pumbaa},
+        "python": {"available": True, "fallback": True},
+        "xgladius_luauDec": {
+            "available": False,
+            "reason": "Upstream has no declared license and its current CLI demo does not accept bytecode input.",
+        },
+    }
+
+
+def decompile_luau(
+    bytecode: bytes,
+    *,
+    filename: str | None = None,
+    options: dict[str, Any] | None = None,
+) -> str:
+    """Try configured native engines in order, then fall back to Xynx Python."""
+    options = options or {}
+    binaries: dict[str, tuple[str | None, Callable[[str, bytes], str]]] = {
+        "jte": (_resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler"), _run_jte),
+        "pumbaa": (_resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler"), _run_pumbaa),
+    }
+    failures: list[str] = []
+    for engine in _engine_order():
+        if engine == "python":
+            try:
+                return python_decompile(bytecode, filename=filename, options=options)
+            except Exception as exc:
+                failures.append(f"python: {type(exc).__name__}: {exc}")
+                break
+        binary, runner = binaries[engine]
+        if not binary:
+            continue
+        try:
+            source = runner(binary, bytecode)
+            if not source.strip():
+                raise RuntimeError("empty decompiler output")
+            return source
+        except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
+            failures.append(f"{engine}: {type(exc).__name__}: {exc}")
+    if failures:
+        raise RuntimeError("All configured Luau decompilers failed: " + " | ".join(failures))
+    return python_decompile(bytecode, filename=filename, options=options)

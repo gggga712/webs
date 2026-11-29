@@ -60,3 +60,52 @@ def test_queue_depth_counts_running_job():
     ])
     depth = len(state.pending) + (1 if state.running is not None else 0)
     assert depth == 3
+
+
+
+def test_missing_script_returns_error_without_closing():
+    with client.websocket_connect("/connect") as socket:
+        socket.send_json({"id": 9})
+        assert socket.receive_json() == {"error": "Missing Base64 script", "id": 9}
+        socket.send_text("ping")
+        assert socket.receive_text() == "pong"
+
+
+def test_options_are_validated_and_defaults_are_applied(monkeypatch):
+    captured = {}
+    def fake_decompile(data, options=None):
+        captured.update(options or {})
+        return "-- options checked"
+    monkeypatch.setattr(ws_server, "decompile", fake_decompile)
+    encoded = base64.b64encode(b"valid test bytes").decode("ascii")
+    with client.websocket_connect("/connect") as socket:
+        socket.send_json({"id": 10, "script": encoded})
+        response = socket.receive_json()
+        assert response["data"] == "-- options checked"
+        assert captured == {
+            "renamingType": "INFER",
+            "upvalueComment": True,
+            "upvalueCommentInline": False,
+            "lineDefinedComment": True,
+            "resolveUnicode": True,
+            "parameterTypeAnnotations": True,
+        }
+
+
+def test_invalid_options_returns_error_and_keeps_socket_open():
+    with client.websocket_connect("/connect") as socket:
+        socket.send_json({"id": 11, "script": base64.b64encode(b"x").decode(), "options": {"renamingType": "BAD"}})
+        response = socket.receive_json()
+        assert response == {"error": 'renamingType must be "RAW" or "INFER"', "id": 11}
+        socket.send_text("ping")
+        assert socket.receive_text() == "pong"
+
+
+def test_oversized_decoded_bytecode_uses_message_too_large(monkeypatch):
+    monkeypatch.setattr(ws_server, "MAX_DECODED_BYTES", 2)
+    encoded = base64.b64encode(b"abc").decode("ascii")
+    try:
+        ws_server.decode_script(encoded)
+        assert False, "Expected MessageTooLarge"
+    except ws_server.MessageTooLarge:
+        pass

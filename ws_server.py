@@ -69,6 +69,25 @@ async def send_job(job: Job, payload: dict[str, Any]) -> None:
     await send_text(job.websocket, job.connection_id, payload)
 
 
+class MessageTooLarge(ValueError):
+    pass
+
+
+def normalize_options(value: Any) -> dict[str, Any]:
+    if value is None:
+        value = {}
+    if not isinstance(value, dict):
+        raise TypeError("options must be an object")
+    result = {"renamingType": "INFER", "upvalueComment": True, "upvalueCommentInline": False, "lineDefinedComment": True, "resolveUnicode": True, "parameterTypeAnnotations": True}
+    result.update(value)
+    if result["renamingType"] not in ("RAW", "INFER"):
+        raise ValueError('renamingType must be "RAW" or "INFER"')
+    for key in ("upvalueComment", "upvalueCommentInline", "lineDefinedComment", "resolveUnicode", "parameterTypeAnnotations"):
+        if not isinstance(result[key], bool):
+            raise ValueError(f"{key} must be a boolean")
+    return result
+
+
 def decode_script(value: Any) -> bytes:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Missing Base64 script")
@@ -83,7 +102,7 @@ def decode_script(value: Any) -> bytes:
     if not raw:
         raise ValueError("Empty bytecode")
     if len(raw) > MAX_DECODED_BYTES:
-        raise ValueError("Bytecode too large")
+        raise MessageTooLarge("Bytecode too large")
     return raw
 
 
@@ -219,21 +238,29 @@ async def websocket_api(websocket: WebSocket):
                 encoded = payload.get("data")
             if encoded is None:
                 encoded = payload.get("bytecode")
+            if encoded is None:
+                await send_text(websocket, connection_id, response_error("Missing Base64 script", request_id))
+                continue
             try:
                 bytecode = decode_script(encoded)
+            except MessageTooLarge as exc:
+                await websocket.close(code=1009, reason=str(exc)[:120])
+                break
             except ValueError as exc:
                 await websocket.close(code=4000, reason=str(exc)[:120])
                 break
-            options = payload.get("options", {})
-            if not isinstance(options, dict):
-                await send_text(websocket, connection_id, {"error": "options must be an object"})
+            try:
+                options = normalize_options(payload.get("options"))
+            except (TypeError, ValueError) as exc:
+                await send_text(websocket, connection_id, response_error(str(exc), request_id))
                 continue
 
             state = queues.setdefault(ip, IPQueue())
             depth = len(state.pending) + (1 if state.running is not None else 0)
             if depth >= MAX_PENDING_PER_IP:
                 await send_text(websocket, connection_id, response_error("QUEUE_FULL", request_id))
-                continue
+                await websocket.close(code=4001, reason="Per-IP queue is full")
+                break
             key_id = request_id if request_id is not None else uuid.uuid4().hex
             key = f"{connection_id}:{key_id}"
             if key in jobs:

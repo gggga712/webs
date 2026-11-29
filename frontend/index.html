@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Xynx Decompiler 7v — Lua &amp; Luau Bytecode Toolkit</title>
+<title>Xynx Decompiler 7v — Roblox Luau Decompiler</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Michroma&family=Orbitron:wght@800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -310,7 +310,7 @@
             <span class="status" id="status" role="status" aria-live="polite">Waiting for upload</span>
             <button id="wrap" aria-pressed="false">Wrap</button>
             <button id="copy" disabled>Copy</button>
-            <button id="save" disabled>Save .lua</button>
+            <button id="save" disabled>Save .luau</button>
           </div>
         </div>
         <div class="stats">
@@ -406,7 +406,7 @@
   const goBtn = $("go"), disassembleBtn = $("disassemble"), copyBtn = $("copy"), saveBtn = $("save"), wrapBtn = $("wrap");
   const statusEl = $("status"), codeEl = $("code"), recentEl = $("recent");
   const encodedWrap = $("encoded-wrap"), encodedInput = $("encoded-input"), encodedFormat = $("encoded-format");
-  const dialectSelect = $("dialect"), renamingSelect = $("renaming");
+  const renamingSelect = $("renaming");
   let file = null, outputText = "", busy = false, inputMode = "file";
   const history = [];
 
@@ -580,7 +580,7 @@
       const bytes = await selectedBytes();
       if (!bytes.length) throw new Error("Empty bytecode input.");
       if (bytes.length > MAX_BYTES) throw new Error("Input exceeds the 3 MB limit.");
-      const dialect = dialectSelect.value;
+      const dialect = "luau";
       const options = {
         renamingType: renamingSelect.value === "heuristic" ? "INFER" : "RAW",
         upvalueComment: true,
@@ -649,7 +649,7 @@
     setStatus(ok ? "Copied" : "Copy failed. Select the output manually.", ok ? "ok" : "err")));
   saveBtn.addEventListener("click", () => {
     const baseName = inputMode === "encoded" ? "script" : (file ? file.name.replace(/\.[^.]+$/, "") : "script");
-    const name = baseName + ".lua";
+    const name = baseName + ".luau";
     const url = URL.createObjectURL(new Blob([outputText], { type: "text/plain" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: name });
     document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);

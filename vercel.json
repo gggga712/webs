@@ -1,43 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "services": {
-    "app": {
-      "root": ".",
-      "framework": "fastapi"
-    },
-    "render-wasm": {
-      "root": "optional-wasm-engine/render-wasm",
-      "runtime": "node"
+  "experimentalServices": {
+    "frontend": {
+      "entrypoint": "frontend",
+      "routePrefix": "/"
     },
     "backend": {
-      "root": "source-projects/luau-decompiler-web/backend",
-      "framework": "fastapi"
-    },
-    "backend-2": {
-      "root": "source-projects/xynx-decompiler/backend",
-      "framework": "fastapi"
-    },
-    "xynx-decompiler-7v-vercel": {
-      "root": "Xynx-Decompiler-7v-Vercel",
-      "framework": "fastapi"
-    },
-    "render-wasm-2": {
-      "root": "Xynx-Decompiler-7v-Vercel/optional-wasm-engine/render-wasm",
-      "runtime": "node"
+      "entrypoint": "main.py",
+      "routePrefix": "/api"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": {
-        "service": "backend"
-      }
-    },
-    {
-      "source": "/(.*)",
-      "destination": {
-        "service": "app"
-      }
-    }
-  ]
+  }
 }

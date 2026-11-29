@@ -3,17 +3,102 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "frontend": {
-      "root": "frontend"
+      "root": "frontend",
+      "framework": "static"
     },
     "backend": {
       "root": ".",
-      "entrypoint": "main.py",
+      "entrypoint": "main:app",
       "framework": "fastapi"
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/decompile",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/v1/decompile",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/v4/decompile",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/bytefall/decompile",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/luau/decompile",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/lua/decompile",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/konstant/decompile",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/health",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/languages",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/upload",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/docs",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/docs/oauth2-redirect",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/redoc",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/openapi.json",
       "destination": {
         "service": "backend"
       }

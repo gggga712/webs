@@ -125,6 +125,7 @@ class Proto:
     line_defined: int = 0
     debug_name: Optional[str] = None
     source: Optional[str] = None
+    type_info: bytes = b""
     locals: List[LocalVariable] = field(default_factory=list)
     upvalue_names: List[Optional[str]] = field(default_factory=list)
 
@@ -244,7 +245,7 @@ def parse_bytecode(data: bytes) -> Bytecode:
             p.flags = r.read_byte()
             type_size = r.read_varint()
             if type_size:
-                r.read_bytes(type_size)  # skip type info
+                p.type_info = r.read_bytes(type_size)  # preserve opaque type metadata for version-aware decoding
 
         # Code
         code_size = r.read_varint()
@@ -396,68 +397,120 @@ def disassemble(bc: "Bytecode", filename: Optional[str] = None) -> str:
     return "\n".join(lines)
 
 
+def _jump_target(code: List[int], pc: int) -> Optional[int]:
+    """Decode the signed sBx field used by the common Luau jump family."""
+    if pc < 0 or pc >= len(code):
+        return None
+    displacement = (code[pc] >> 16) & 0xFFFF
+    if displacement & 0x8000:
+        displacement -= 0x10000
+    target = pc + 1 + displacement
+    return target if 0 <= target < len(code) else None
+
+
 def build_cfg(bc: "Bytecode") -> dict:
-    """Build a conservative basic-block CFG for every prototype."""
-    jump_ops = {
-        "JUMP", "JUMPBACK", "JUMPIF", "JUMPIFNOT",
-        "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT",
+    """Build basic blocks with branch, fallthrough, and return edges."""
+    conditional = {
+        "JUMPIF", "JUMPIFNOT", "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT",
         "JUMPIFNOTEQ", "JUMPIFNOTLE", "JUMPIFNOTLT",
+        "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS",
         "FORNPREP", "FORNLOOP", "FORGLOOP", "FORGPREP",
-        "JUMPX", "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS",
+        "FORGPREP_INEXT", "FORGPREP_NEXT",
     }
+    unconditional = {"JUMP", "JUMPBACK", "JUMPX"}
+    terminators = conditional | unconditional | {"RETURN"}
     result = {"version": bc.version, "protos": []}
 
     for pi, proto in enumerate(bc.protos):
         code = proto.code
-        name = proto.debug_name or f"proto_{pi}"
         leaders = {0} if code else set()
-
-        for i, insn in enumerate(code):
+        for pc, insn in enumerate(code):
             op_name = OPCODES.get(insn & 0xFF, "")
-            if op_name not in jump_ops:
-                continue
-            displacement = (insn >> 16) & 0xFFFF
-            if displacement >= 0x8000:
-                displacement -= 0x10000
-            target = i + 1 + displacement
-            if 0 <= target < len(code):
-                leaders.add(target)
-            # The instruction after a branch starts a new block only if it exists.
-            if i + 1 < len(code):
-                leaders.add(i + 1)
+            if op_name in terminators:
+                target = _jump_target(code, pc)
+                if target is not None:
+                    leaders.add(target)
+                if op_name != "RETURN" and pc + 1 < len(code):
+                    leaders.add(pc + 1)
 
-        starts = sorted(x for x in leaders if 0 <= x < len(code))
+        starts = sorted(leaders)
         blocks = []
-        for bi, block_start in enumerate(starts):
-            block_end = starts[bi + 1] - 1 if bi + 1 < len(starts) else len(code) - 1
-            if block_end >= block_start:
-                blocks.append({"id": len(blocks), "start": block_start, "end": block_end})
+        pc_to_block = {}
+        for block_id, block_start in enumerate(starts):
+            block_end = (starts[block_id + 1] - 1) if block_id + 1 < len(starts) else len(code) - 1
+            blocks.append({"id": block_id, "start": block_start, "end": block_end})
+            for pc in range(block_start, block_end + 1):
+                pc_to_block[pc] = block_id
 
         edges = []
-        for bi, block in enumerate(blocks):
-            last = code[block["end"]]
-            op_name = OPCODES.get(last & 0xFF, "")
-            if op_name in jump_ops:
-                displacement = (last >> 16) & 0xFFFF
-                if displacement >= 0x8000:
-                    displacement -= 0x10000
-                target = block["end"] + 1 + displacement
-                for target_block in blocks:
-                    if target_block["start"] <= target <= target_block["end"]:
-                        edges.append({"from": bi, "to": target_block["id"], "type": "jump"})
-                        break
-            if bi + 1 < len(blocks):
-                edges.append({"from": bi, "to": bi + 1, "type": "fallthrough"})
+        for block in blocks:
+            last_pc = block["end"]
+            op_name = OPCODES.get(code[last_pc] & 0xFF, "")
+            target = _jump_target(code, last_pc) if op_name in conditional | unconditional else None
+            if target is not None and target in pc_to_block:
+                edges.append({"from": block["id"], "to": pc_to_block[target], "type": "branch"})
+            if op_name in conditional and block["id"] + 1 < len(blocks):
+                edges.append({"from": block["id"], "to": block["id"] + 1, "type": "fallthrough"})
+            elif op_name not in unconditional | {"RETURN"} and block["id"] + 1 < len(blocks):
+                edges.append({"from": block["id"], "to": block["id"] + 1, "type": "fallthrough"})
 
         result["protos"].append({
             "id": pi,
-            "name": name,
+            "name": proto.debug_name or f"proto_{pi}",
             "num_instructions": len(code),
             "blocks": blocks,
             "edges": edges,
         })
-
     return result
+
+
+def build_ssa(bc: "Bytecode", renaming_type: str = "INFER") -> dict:
+    """Conservative register-version analysis; unknown opcode effects are not guessed."""
+    if renaming_type not in ("RAW", "INFER"):
+        raise ValueError("renaming_type must be RAW or INFER")
+    supported_defs = {"LOADNIL", "LOADB", "LOADN", "LOADK", "MOVE", "NOT", "MINUS", "LENGTH"}
+    supported_uses = {"MOVE": (("B",),), "NOT": (("B",),), "MINUS": (("B",),), "LENGTH": (("B",),)}
+    results = []
+    for proto_id, proto in enumerate(bc.protos):
+        versions = {}
+        rows = []
+        for pc, insn in enumerate(proto.code):
+            opcode = insn & 0xFF
+            name = OPCODES.get(opcode, f"OP_{opcode}")
+            a, b, cbyte = (insn >> 8) & 255, (insn >> 16) & 255, (insn >> 24) & 255
+            if name not in supported_defs:
+                rows.append({"pc": pc, "opcode": name, "status": "unknown-effects"})
+                continue
+            uses = []
+            if name in supported_uses:
+                for field_name in supported_uses[name][0]:
+                    reg = b if field_name == "B" else cbyte
+                    uses.append({"register": reg, "version": versions.get(reg, 0)})
+            previous = versions.get(a, 0)
+            current = previous + 1
+            versions[a] = current
+            local = next((item.name for item in proto.locals if item.register == a and item.start_pc <= pc < item.end_pc and item.name), None)
+            base_name = local if renaming_type == "INFER" and local else f"r{a}"
+            rows.append({
+                "pc": pc, "opcode": name, "uses": uses,
+                "definition": {"register": a, "version": current, "name": f"{base_name}_{current}"},
+                "status": "linear-register-version",
+            })
+        results.append({"proto": proto_id, "name": proto.debug_name or f"proto_{proto_id}", "instructions": rows})
+    return {"kind": "conservative-register-ssa", "protos": results}
+
+
+def type_metadata_report(bc: "Bytecode") -> dict:
+    """Expose preserved type blobs without claiming to decode undocumented layouts."""
+    return {
+        "type_version": bc.type_version,
+        "protos": [
+            {"proto": index, "byte_length": len(proto.type_info), "hex": proto.type_info.hex()}
+            for index, proto in enumerate(bc.protos)
+        ],
+        "decoded": False,
+        "note": "Type blobs are preserved verbatim; Luau type metadata decoding is version-specific and not yet implemented.",
+    }
 
 
 def _try_source(bc: "Bytecode") -> str:

@@ -69,7 +69,7 @@ def test_api_decompile_applies_documented_option_defaults(monkeypatch):
     def fake_decompile(data, filename=None, options=None):
         captured.update(options or {})
         return "-- mocked"
-    monkeypatch.setattr(main, "python_decompile", fake_decompile)
+    monkeypatch.setattr(main, "hybrid_luau_decompile", fake_decompile)
     response = client.post("/api/decompile", json={"script": encoded_sample()})
     assert response.status_code == 200
     assert captured["renamingType"] == "INFER"

@@ -462,7 +462,7 @@
     if (encoded) fileName.textContent = encodedInput.value.trim() ? "Pasted bytecode" : "None";
     else if (file) fileName.textContent = `${file.name} (${fmtBytes(file.size)})`;
     goBtn.disabled = encoded ? !encodedInput.value.trim() : !file;
-    disassembleBtn.disabled = goBtn.disabled;
+    disassembleBtn.disabled = goBtn.disabled || !["luau", "auto"].includes($("dialect-select").value);
   }
   document.querySelectorAll("[data-mode]").forEach((button) => button.addEventListener("click", () => setInputMode(button.dataset.mode)));
   encodedInput.addEventListener("input", () => {
@@ -589,7 +589,7 @@
       if (bytes.length > MAX_BYTES) throw new Error("Input exceeds the 3 MB limit.");
       const dialect = $("dialect-select").value;
       const isStandardLua = dialect === "auto"
-        ? (bytes[0] === 0x1b && (bytes[1] === 0x4c || bytes[1] === 0x4a))
+        ? (bytes[0] === 0x1b && bytes[1] === 0x4c && (bytes[2] === 0x75 || bytes[2] === 0x4a))
         : dialect !== "luau";
       outputExt = isStandardLua ? ".lua" : ".luau";
       const options = {

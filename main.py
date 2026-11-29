@@ -692,7 +692,7 @@ async def upload(file: UploadFile = File(...)):
     options: dict[str, Any] = {}
     if _effective_dialect(data, "auto") == "luau":
         try:
-            source = python_decompile(data, filename=file.filename, options=options)
+            source = hybrid_luau_decompile(data, filename=file.filename, options=options)
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"Luau decompilation failed: {exc}")
     else:

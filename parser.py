@@ -105,6 +105,14 @@ class Constant:
 
 
 @dataclass
+class LocalVariable:
+    name: Optional[str]
+    start_pc: int
+    end_pc: int
+    register: int
+
+
+@dataclass
 class Proto:
     max_stack_size: int = 0
     num_params: int = 0
@@ -117,6 +125,8 @@ class Proto:
     line_defined: int = 0
     debug_name: Optional[str] = None
     source: Optional[str] = None
+    locals: List[LocalVariable] = field(default_factory=list)
+    upvalue_names: List[Optional[str]] = field(default_factory=list)
 
 
 @dataclass
@@ -289,10 +299,28 @@ def parse_bytecode(data: bytes) -> Bytecode:
         if lineinfo_size:
             r.read_bytes(lineinfo_size)  # skip
 
-        # Debug info (locals / upvalues)
+        # Debug info is a length-prefixed sub-record.
         debug_size = r.read_varint()
         if debug_size:
-            r.read_bytes(debug_size)  # skip
+            debug = BytecodeReader(r.read_bytes(debug_size))
+            try:
+                local_count = debug.read_varint()
+                if local_count > 1_000_000:
+                    raise ValueError("Unreasonable debug local count")
+                for _ in range(local_count):
+                    name_id = debug.read_varint()
+                    start_pc = debug.read_varint()
+                    end_pc = debug.read_varint()
+                    register = debug.read_byte()
+                    p.locals.append(LocalVariable(get_string(name_id), start_pc, end_pc, register))
+                upvalue_count = debug.read_varint()
+                if upvalue_count > 255:
+                    raise ValueError("Unreasonable debug upvalue count")
+                for _ in range(upvalue_count):
+                    p.upvalue_names.append(get_string(debug.read_varint()))
+            except (ValueError, IndexError):
+                p.locals.clear()
+                p.upvalue_names.clear()
 
         protos.append(p)
 
@@ -504,6 +532,7 @@ def decompile(
 ) -> str:
     """Best-effort educational source reconstruction plus full disassembly."""
     bc = parse_bytecode(data)
+    opts = options if isinstance(options, dict) else {}
     parts: List[str] = []
     if filename:
         parts.append(f"-- file: {filename}")
@@ -511,6 +540,24 @@ def decompile(
     parts.append("-- Educational decompiler – full SSA recovery is still WIP")
     parts.append("")
     parts.append(_try_source(bc))
+    if opts.get("lineDefinedComment", True) or opts.get("upvalueComment", True):
+        parts.append("-- ========== DEBUG METADATA ==========")
+        for pi, proto in enumerate(bc.protos):
+            name = proto.debug_name or f"proto_{pi}"
+            if opts.get("lineDefinedComment", True):
+                parts.append(f"-- {name}: defined at source line {proto.line_defined}")
+            if opts.get("upvalueComment", True) and proto.upvalue_names:
+                names = ", ".join(value or f"upvalue_{i}" for i, value in enumerate(proto.upvalue_names))
+                if opts.get("upvalueCommentInline", False):
+                    parts.append(f"-- {name}: upvalues [{names}]")
+                else:
+                    parts.append(f"-- {name} captured upvalues:")
+                    for i, value in enumerate(proto.upvalue_names):
+                        parts.append(f"--   {value or f'upvalue_{i}'}")
+            if proto.locals:
+                parts.append(f"-- {name} debug locals:")
+                for local in proto.locals:
+                    parts.append(f"--   {local.name or 'local'}: register {local.register}, pc {local.start_pc}..{local.end_pc}")
     parts.append("")
     parts.append("-- ========== DISASSEMBLY ==========")
     parts.append("")

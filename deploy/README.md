@@ -43,3 +43,8 @@ Check the Railway endpoints directly:
 - `https://YOUR-RAILWAY-DOMAIN/api/engines` — native engine availability
 
 A healthy Python API alone is not enough: verify that `api/engines` reports JTE as available, then test a real Lua 5.x and LuaJIT bytecode sample. The frontend API base is intentionally blank by default so existing same-origin Vercel Luau behavior is unchanged until the Railway domain is configured.
+## Luau timeout and fallback behavior
+
+The Luau engine adapter now defaults to `pumbaa,jte,python`: it tries the native Pumbaa Luau engine first, then JTE, then the built-in Python reconstruction. Text banners such as `Failed to decompile. Reason: Decompiler timed out` are rejected as engine failures and are never treated as source code. The next configured engine is attempted.
+
+`XYNX_ENGINE_TIMEOUT` controls each native engine subprocess timeout in seconds (default 120, bounded to 10–300). Increase it only after checking Railway CPU and memory; longer timeouts do not make unsupported bytecode decompilable. The Python fallback is best-effort and may not reconstruct all control flow.

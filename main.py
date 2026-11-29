@@ -113,15 +113,6 @@ async def _api_decompile_queued(
                     raise HTTPException(status_code=422, detail=f"Invalid bytecode: {exc}")
                 except Exception as exc:
                     raise HTTPException(status_code=500, detail=f"Decompilation process failed: {type(exc).__name__}")
-            else:
-                response = await _call_wasm(data, dialect, options)
-                if response.status_code >= 400:
-                    try:
-                        detail = response.json().get("error", response.text)
-                    except Exception:
-                        detail = response.text
-                    raise HTTPException(status_code=response.status_code, detail=detail)
-                source = response.text
             return JSONResponse({"data": source, "queuePosition": depth})
     finally:
         if redis_client is not None:
@@ -335,14 +326,6 @@ def _normalize_xynx_options(value: Any) -> dict[str, Any]:
     return result
 
 
-def _wasm_base_url() -> str | None:
-    explicit = os.getenv("WASM_URL", "").strip()
-    if explicit:
-        return explicit.rstrip("/")
-    host, port = os.getenv("WASM_HOST", "").strip(), os.getenv("WASM_PORT", "10000").strip()
-    return f"http://{host}:{port}" if host else None
-
-
 async def _render_engine_status() -> dict[str, Any]:
     result: dict[str, Any] = {"python_luau_parser": True, "luau_backends": luau_engine_status()}
     return result
@@ -359,9 +342,6 @@ async def root(request: Request):
 @app.get("/health")
 async def health():
     engines = await _render_engine_status()
-    wasm_ok = False
-    # This Vercel build ships the Python Luau parser as its primary engine.
-    # The optional WASM service is only needed for classic Lua/LuaJIT dialects.
     luau_ok = bool(engines.get("python_luau_parser") or engines.get("luau_backends", {}).get("python", {}).get("available"))
     overall_ok = luau_ok
     payload = {
@@ -381,7 +361,6 @@ async def health():
 
 @app.get("/languages")
 async def languages():
-    wasm_available = bool(_wasm_base_url())
     languages_list = [
         {"id": "auto", "name": "Roblox Luau (auto)", "dialect": "auto"},
         {"id": "luau", "name": "Roblox Luau", "dialect": "luau"},
@@ -497,14 +476,6 @@ async def api_cfg(request: Request):
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"CFG generation failed: {exc}")
         return JSONResponse({"ok": True, "cfg": cfg, "engine": "xynx-python-luau"})
-    response = await _call_wasm(data, dialect, options, "/api/cfg")
-    if response.status_code >= 400:
-        try:
-            detail = response.json().get("error", response.text)
-        except Exception:
-            detail = response.text
-        raise HTTPException(status_code=response.status_code, detail=detail)
-    return JSONResponse(response.json())
 
 
 @app.post("/api/ssa")

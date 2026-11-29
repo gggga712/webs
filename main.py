@@ -432,11 +432,11 @@ async def root(request: Request):
 @app.get("/health")
 async def health():
     engines = await _render_engine_status()
-    wasm_ok = bool(engines.get("wasm", {}).get("ok"))
+    wasm_ok = False
     # This Vercel build ships the Python Luau parser as its primary engine.
     # The optional WASM service is only needed for classic Lua/LuaJIT dialects.
     luau_ok = bool(engines.get("python_luau_parser"))
-    overall_ok = luau_ok or wasm_ok
+    overall_ok = luau_ok
     payload = {
         "ok": overall_ok,
         "service": "Xynx Decompiler 7v",
@@ -444,10 +444,10 @@ async def health():
         "runtime": "vercel-functions" if os.getenv("VERCEL") else "python-asgi",
         "status": "up" if overall_ok else "degraded",
         "engines": engines,
-        "features": {"luau": luau_ok, "lua_family": wasm_ok},
+        "features": {"luau": luau_ok, "lua_family": False},
         "maxBytes": MAX_BYTES,
         "upload": "user-supplied bytecode only",
-        "note": "Luau is enabled. Lua 5.x/LuaJIT require an optional external WASM_URL engine." if not wasm_ok else None,
+        "note": "Luau is the only supported source format.",
     }
     return JSONResponse(payload, status_code=200 if overall_ok else 502)
 

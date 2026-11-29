@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: xynx-decompiler-7v
+    runtime: python
+    plan: starter
+    region: oregon
+    rootDir: render-app
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: WASM_HOST
+        fromService:
+          type: pserv
+          name: xynx-wasm-engine
+          property: host
+      - key: WASM_PORT
+        fromService:
+          type: pserv
+          name: xynx-wasm-engine
+          property: port
+      - key: RATE_LIMIT_PER_MIN
+        value: 30
+      - key: MAX_BYTECODE_BYTES
+        value: 4194304
+      - key: MAX_REQUEST_BYTES
+        value: 6291456
+
+  - type: pserv
+    name: xynx-wasm-engine
+    runtime: node
+    plan: starter
+    region: oregon
+    rootDir: render-wasm
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20.19.0
+      - key: PORT
+        value: 10000

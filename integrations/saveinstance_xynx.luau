@@ -1,6 +1,6 @@
--- Xynx Decompiler provider for SaveInstance 420 Edition.
--- Load this AFTER the SaveInstance loader and BEFORE calling saveinstance().
--- Only decompiles Script instances whose bytecode is available to the client.
+-- Xynx Decompiler provider for compatible SaveInstance builds.
+-- Load AFTER SaveInstance and BEFORE calling saveinstance().
+-- Only processes Script instances whose bytecode is available to the client.
 
 local ENV = (getgenv and getgenv()) or _G
 local API_URL = "https://xynxdecompile.vercel.app/api/decompile"
@@ -8,6 +8,18 @@ local API_URL = "https://xynxdecompile.vercel.app/api/decompile"
 local httpRequest = request or http_request
 local getBytecode = getscriptbytecode
 local HttpService = game:GetService("HttpService")
+local waitFn = (task and task.wait) or wait
+
+-- Shared gate: serializes requests even when SaveInstance uses parallel workers.
+local gate = ENV.__XynxRequestGate
+if type(gate) ~= "table" then
+    gate = { Busy = false, LastRequest = 0 }
+    ENV.__XynxRequestGate = gate
+end
+
+local MIN_REQUEST_INTERVAL = 1.5
+local MAX_ATTEMPTS = 5
+local REQUEST_TIMEOUT = 45
 
 local function encodeBase64(value)
     local encoders = {
@@ -25,12 +37,117 @@ local function encodeBase64(value)
         end
     end
 
-    error("No supported Base64 encoder found in this executor")
+    error("Xynx: no supported Base64 encoder found")
+end
+
+local function getHeader(headers, wanted)
+    if type(headers) ~= "table" then
+        return nil
+    end
+
+    for key, value in pairs(headers) do
+        if type(key) == "string" and string.lower(key) == string.lower(wanted) then
+            return value
+        end
+    end
+
+    return nil
+end
+
+local function acquireGate()
+    while gate.Busy do
+        waitFn(0.1)
+    end
+
+    gate.Busy = true
+
+    local elapsed = os.clock() - (tonumber(gate.LastRequest) or 0)
+    if elapsed < MIN_REQUEST_INTERVAL then
+        waitFn(MIN_REQUEST_INTERVAL - elapsed)
+    end
+end
+
+local function releaseGate()
+    gate.LastRequest = os.clock()
+    gate.Busy = false
+end
+
+local function sendWithRetry(body)
+    acquireGate()
+
+    local ok, result = pcall(function()
+        local lastError = "Unknown request failure"
+
+        for attempt = 1, MAX_ATTEMPTS do
+            local requestOk, response = pcall(function()
+                return httpRequest({
+                    Url = API_URL,
+                    Method = "POST",
+                    Headers = {
+                        ["Content-Type"] = "application/json",
+                        ["Accept"] = "application/json",
+                    },
+                    Body = body,
+                    Timeout = REQUEST_TIMEOUT,
+                })
+            end)
+
+            if requestOk and type(response) == "table" then
+                local status = tonumber(response.StatusCode or response.Status)
+
+                if status and status >= 200 and status < 300 then
+                    return response
+                end
+
+                local responseBody = type(response.Body) == "string" and response.Body or ""
+                lastError = "HTTP " .. tostring(status) .. ": " .. responseBody
+
+                local retryable = status == 429 or (status and status >= 500 and status <= 599)
+                if not retryable then
+                    error(lastError)
+                end
+
+                if attempt < MAX_ATTEMPTS then
+                    local retryAfter = tonumber(
+                        getHeader(response.Headers, "Retry-After")
+                        or getHeader(response.Headers, "X-RateLimit-Reset-After")
+                    )
+
+                    local delay = retryAfter or math.min(2 ^ attempt, 30)
+                    delay = math.max(1, math.min(delay, 60))
+
+                    warn("[Xynx] API returned HTTP " .. tostring(status)
+                        .. "; retry " .. tostring(attempt) .. "/" .. tostring(MAX_ATTEMPTS)
+                        .. " in " .. tostring(delay) .. "s")
+                    waitFn(delay)
+                end
+            else
+                lastError = tostring(response)
+                if attempt < MAX_ATTEMPTS then
+                    local delay = math.min(2 ^ attempt, 30)
+                    warn("[Xynx] Request failed; retry " .. tostring(attempt)
+                        .. "/" .. tostring(MAX_ATTEMPTS) .. " in " .. tostring(delay) .. "s")
+                    waitFn(delay)
+                end
+            end
+        end
+
+        error("Xynx: request failed after " .. tostring(MAX_ATTEMPTS)
+            .. " attempts. " .. lastError)
+    end)
+
+    releaseGate()
+
+    if not ok then
+        error(result)
+    end
+
+    return result
 end
 
 local function xynxDecompile(scriptInstance)
     if typeof(scriptInstance) ~= "Instance" then
-        error("Xynx: expected a Script instance, got " .. typeof(scriptInstance))
+        error("Xynx: expected an Instance, got " .. typeof(scriptInstance))
     end
 
     if not (
@@ -49,7 +166,11 @@ local function xynxDecompile(scriptInstance)
         error("Xynx: getscriptbytecode is unavailable")
     end
 
-    local bytecode = getBytecode(scriptInstance)
+    local bytecodeOk, bytecode = pcall(getBytecode, scriptInstance)
+    if not bytecodeOk then
+        error("Xynx: getscriptbytecode failed: " .. tostring(bytecode))
+    end
+
     if type(bytecode) ~= "string" or #bytecode == 0 then
         error("Xynx: getscriptbytecode returned empty or invalid bytecode")
     end
@@ -66,25 +187,11 @@ local function xynxDecompile(scriptInstance)
         },
     }
 
-    local response = httpRequest({
-        Url = API_URL,
-        Method = "POST",
-        Headers = {
-            ["Content-Type"] = "application/json",
-            ["Accept"] = "application/json",
-        },
-        Body = HttpService:JSONEncode(payload),
-        Timeout = 35,
-    })
-
-    if type(response) ~= "table" then
-        error("Xynx: HTTP request returned an invalid response")
-    end
-
-    local status = tonumber(response.StatusCode or response.Status)
+    local jsonBody = HttpService:JSONEncode(payload)
+    local response = sendWithRetry(jsonBody)
     local body = response.Body
 
-    if type(body) ~= "string" then
+    if type(body) ~= "string" or body == "" then
         error("Xynx: API response body is missing")
     end
 
@@ -93,11 +200,7 @@ local function xynxDecompile(scriptInstance)
     end)
 
     if not decodedOk or type(decoded) ~= "table" then
-        error("Xynx: API returned invalid JSON (HTTP " .. tostring(status) .. ")")
-    end
-
-    if status and (status < 200 or status >= 300) then
-        error("Xynx API HTTP " .. status .. ": " .. tostring(decoded.error or body))
+        error("Xynx: API returned invalid JSON")
     end
 
     if type(decoded.error) == "string" then
@@ -111,7 +214,7 @@ local function xynxDecompile(scriptInstance)
     return decoded.data
 end
 
--- SaveInstance reads this hook and uses the registered name for its report.
+-- Provider hooks exposed for SaveInstance integrations that support these names.
 ENV.decompile = xynxDecompile
 ENV.__SaveInstanceDecompiler = {
     Name = "Xynx Decompiler",
@@ -119,4 +222,5 @@ ENV.__SaveInstanceDecompiler = {
 }
 
 print("[Xynx] SaveInstance provider registered.")
-print("[Xynx] Use DecompileConcurrency = 3 or 4 to stay below the API queue limit.")
+print("[Xynx] Requests are serialized with rate-limit retries enabled.")
+print("[Xynx] Recommended SaveInstance decompile concurrency: 1.")

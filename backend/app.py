@@ -134,7 +134,7 @@ async def _api_decompile_queued(
             except EngineUnavailableError as exc:
                 logger.warning("Decompiler unavailable: %s", exc)
                 raise HTTPException(status_code=503, detail="The required decompiler engine is not installed on this server")
-            except (asyncio.TimeoutError, __import__("subprocess").TimeoutExpired) as exc:
+            except (asyncio.TimeoutError, subprocess.TimeoutExpired) as exc:
                 logger.warning("Decompiler timed out: %s", type(exc).__name__)
                 raise HTTPException(status_code=504, detail="Decompilation timed out; try a smaller bytecode file")
             except EngineExecutionError as exc:

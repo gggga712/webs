@@ -5,7 +5,9 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import os
+import uuid
 import re
 import shutil
 import subprocess
@@ -25,13 +27,16 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from parser import build_cfg, build_ssa, type_metadata_report, decompile as python_decompile, disassemble, parse_bytecode
 from engines.luau_backends import (
+    EngineExecutionError,
+    EngineUnavailableError,
     decompile_luau as hybrid_luau_decompile,
     decompile_standard_lua,
     engine_status as luau_engine_status,
 )
 from cleaner import offline_clean
 
-VERSION = "7.3.0"
+VERSION = "7.3.1"
+logger = logging.getLogger("xynx.api")
 # Vercel has a hard request-body ceiling around 4.5 MB. The standalone ASGI
 # deployment can accept 8 MB JSON bodies and up to 6 MiB decoded bytecode.
 ON_VERCEL = bool(os.getenv("VERCEL"))
@@ -98,15 +103,24 @@ async def _api_decompile_queued(
     if redis_client is not None:
         try:
             depth = int(await redis_client.eval(_REDIS_ACQUIRE, 1, redis_key, API_QUEUE_PER_IP, 3600))
-        except RedisError:
-            raise HTTPException(status_code=503, detail="Shared queue is temporarily unavailable")
+        except (RedisError, ValueError, OSError) as exc:
+            logger.warning("Redis queue unavailable; request rejected: %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="Shared request queue is temporarily unavailable")
         if depth < 0:
-            raise HTTPException(status_code=429, detail="Too many queued requests for your IP")
+            raise HTTPException(
+                status_code=429,
+                detail="Too many queued requests for your IP",
+                headers={"Retry-After": "10"},
+            )
     else:
         async with _api_queue_lock:
             depth = _api_queue_counts.get(ip, 0)
             if depth >= API_QUEUE_PER_IP:
-                raise HTTPException(status_code=429, detail="Too many queued requests for your IP")
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many queued requests for your IP",
+                    headers={"Retry-After": "10"},
+                )
             _api_queue_counts[ip] = depth + 1
     try:
         async with _api_decompile_semaphore:
@@ -116,16 +130,29 @@ async def _api_decompile_queued(
                 else:
                     source = await asyncio.to_thread(decompile_standard_lua, data, filename=filename, options=options)
             except ValueError as exc:
-                raise HTTPException(status_code=422, detail=f"Invalid bytecode: {exc}")
-            except Exception as exc:
-                raise HTTPException(status_code=500, detail=f"Decompilation process failed: {type(exc).__name__}: {exc}")
+                raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {exc}")
+            except EngineUnavailableError as exc:
+                logger.warning("Decompiler unavailable: %s", exc)
+                raise HTTPException(status_code=503, detail="The required decompiler engine is not installed on this server")
+            except (asyncio.TimeoutError, __import__("subprocess").TimeoutExpired) as exc:
+                logger.warning("Decompiler timed out: %s", type(exc).__name__)
+                raise HTTPException(status_code=504, detail="Decompilation timed out; try a smaller bytecode file")
+            except EngineExecutionError as exc:
+                logger.warning("Decompiler execution failed: %s", exc)
+                raise HTTPException(status_code=502, detail="The decompiler engine could not process this bytecode")
+            except Exception:
+                request_id = uuid.uuid4().hex[:12]
+                logger.exception("Unexpected decompile failure request_id=%s dialect=%s bytes=%d", request_id, dialect, len(data))
+                raise HTTPException(status_code=500, detail=f"Internal decompilation error (reference {request_id})")
             return JSONResponse({"data": source, "queuePosition": depth})
     finally:
         if redis_client is not None:
             try:
                 await redis_client.eval(_REDIS_RELEASE, 1, redis_key)
-            except RedisError:
-                pass  # Admission-key TTL is the cleanup fallback.
+            except Exception as exc:
+                # Never turn a completed decompilation into HTTP 500 because
+                # Redis became unavailable during best-effort queue cleanup.
+                logger.warning("Redis queue release failed: %s", type(exc).__name__)
         else:
             async with _api_queue_lock:
                 remaining = _api_queue_counts.get(ip, 1) - 1
@@ -144,6 +171,21 @@ async def api_http_exception_handler(request: Request, exc: HTTPException):
         message = detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)
         return JSONResponse({"error": message}, status_code=exc.status_code, headers=exc.headers)
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error_handler(request: Request, exc: Exception):
+    request_id = uuid.uuid4().hex[:12]
+    logger.exception("Unhandled request failure request_id=%s path=%s", request_id, request.url.path)
+    if request.url.path == "/api/decompile":
+        return JSONResponse(
+            {"error": f"Internal server error (reference {request_id})"},
+            status_code=500,
+        )
+    return JSONResponse(
+        {"ok": False, "error": f"Internal server error (reference {request_id})"},
+        status_code=500,
+    )
 
 
 @app.middleware("http")

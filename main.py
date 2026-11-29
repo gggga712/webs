@@ -36,7 +36,7 @@ MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(4_300_000 if ON_VERCE
 API_QUEUE_PER_IP = int(os.getenv("API_QUEUE_PER_IP", "5"))
 API_DECOMPILE_CONCURRENCY = max(1, int(os.getenv("API_DECOMPILE_CONCURRENCY", "1")))
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "30"))
-DIALECTS = {"auto", "lua5.1", "lua5.2", "lua5.3", "lua5.4", "lua5.5", "luajit", "luau"}
+DIALECTS = {"auto", "luau"}
 B64_RE = re.compile(r"^[A-Za-z0-9+/_-]+={0,2}$")
 BASE_DIR = Path(__file__).resolve().parent
 INDEX_FILE = BASE_DIR / "frontend" / "index.html"
@@ -301,7 +301,7 @@ async def _extract_input(request: Request, forced_dialect: str | None = None) ->
     if options_value is not None and not isinstance(options_value, dict):
         raise HTTPException(status_code=400, detail='"options" must be a JSON object')
     options = options_value if isinstance(options_value, dict) else {}
-    dialect = str(forced_dialect or payload.get("dialect") or options.get("dialect") or request.query_params.get("dialect") or "auto").lower()
+    dialect = str(forced_dialect or payload.get("dialect") or options.get("dialect") or request.query_params.get("dialect") or "luau").lower()
     if dialect not in DIALECTS:
         raise HTTPException(status_code=400, detail=f"Unsupported dialect. Choose: {', '.join(sorted(DIALECTS))}")
     if forced_dialect == "luau" and payload.get("dialect") not in (None, "luau"):
@@ -474,8 +474,8 @@ async def languages():
         "service": "Xynx Decompiler 7v",
         "version": VERSION,
         "languages": languages_list,
-        "engineAvailability": {"luau": True, "lua_family": wasm_available},
-        "engineNote": None if wasm_available else "This Vercel build includes the Luau parser. Configure WASM_URL to enable Lua 5.x/LuaJIT.",
+        "engineAvailability": {"luau": True, "lua_family": False},
+        "engineNote": "Luau is the only supported input and output language.",
         "endpoints": [
             {"method": "GET", "route": "/", "body": "none", "response": "Website or service info JSON"},
             {"method": "GET", "route": "/health", "body": "none", "response": "Site and engine status JSON"},

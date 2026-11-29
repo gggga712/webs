@@ -12,7 +12,7 @@ See [`VERCEL_DEPLOY.md`](./VERCEL_DEPLOY.md). The root `main.py` exports `app`, 
 - `GET /health` — reports the bundled Luau parser as available
 - `GET /languages` — reports the engines available in this deployment
 - `POST /decompile` — Base64 or JSON request; supports Luau
-- `POST /api/decompile` — JSON `{ "bytecodeBase64": "..." }`, returns `{ok, output}`
+- `POST /api/decompile` — JSON `{ "script": "<base64>", "dialect"?, "options"? }`, returns `{data, queuePosition}` or `{error}`; parser-specific formatting options are accepted for compatibility but not all are implemented
 - `POST /v1/decompile`, `/v4/decompile`, `/bytefall/decompile` — plain-text aliases
 - `POST /luau/decompile` — Luau-only decompilation
 - `POST /lua/decompile` and `/konstant/decompile` — route aliases; classic Lua/LuaJIT require an external compatible WASM engine configured through `WASM_URL`
@@ -45,3 +45,6 @@ Open `http://127.0.0.1:8000`.
 ## Preserved source projects
 
 `source-projects/` and `optional-wasm-engine/` preserve the other submitted project snapshots. They are not all active in the Vercel runtime: this deployable edition uses the Python Luau parser to avoid requiring a permanently running second service.
+
+
+See [API_INTEGRATION.md](./API_INTEGRATION.md) for the selected HTTP contract and WebSocket deployment limitation.

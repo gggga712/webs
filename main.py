@@ -55,6 +55,17 @@ app.add_middleware(
 _rate_hits: dict[str, tuple[int, float]] = {}
 
 
+@app.exception_handler(HTTPException)
+async def api_http_exception_handler(request: Request, exc: HTTPException):
+    # Keep the selected /api/decompile contract stable for clients:
+    # success -> {data, queuePosition}; failure -> {error}.
+    if request.url.path == "/api/decompile":
+        detail = exc.detail
+        message = detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)
+        return JSONResponse({"error": message}, status_code=exc.status_code, headers=exc.headers)
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+
 @app.middleware("http")
 async def security_and_rate_limit(request: Request, call_next):
     start = time.perf_counter()
@@ -201,9 +212,10 @@ async def _extract_input(request: Request, forced_dialect: str | None = None) ->
                 raise HTTPException(status_code=413, detail=f"Bytecode exceeds {MAX_BYTES} bytes")
             data = raw
     options_present = "options" in payload
-    options = payload.get("options") or {}
-    if not isinstance(options, dict):
+    options_value = payload.get("options")
+    if options_value is not None and not isinstance(options_value, dict):
         raise HTTPException(status_code=400, detail='"options" must be a JSON object')
+    options = options_value if isinstance(options_value, dict) else {}
     dialect = str(forced_dialect or payload.get("dialect") or options.get("dialect") or request.query_params.get("dialect") or "auto").lower()
     if dialect not in DIALECTS:
         raise HTTPException(status_code=400, detail=f"Unsupported dialect. Choose: {', '.join(sorted(DIALECTS))}")
@@ -362,7 +374,7 @@ async def languages():
             {"method": "GET", "route": "/health", "body": "none", "response": "Site and engine status JSON"},
             {"method": "GET", "route": "/languages", "body": "none", "response": "Language and endpoint catalog JSON"},
             {"method": "POST", "route": "/decompile", "body": 'JSON {"script", "dialect"?, "options"?} or Base64 body', "response": "Plain text; JSON {data} when options supplied"},
-            {"method": "POST", "route": "/api/decompile", "body": 'JSON {"bytecodeBase64"} or {"script"}', "response": "JSON {ok, output}"},
+            {"method": "POST", "route": "/api/decompile", "body": 'JSON {"script":"<base64>","options"?}', "response": "JSON {data, queuePosition} with legacy ok/output aliases"},
             {"method": "POST", "route": "/v1/decompile, /v4/decompile, /bytefall/decompile", "body": "Same as /decompile", "response": "Plain text"},
             {"method": "POST", "route": "/luau/decompile", "body": "Base64 or JSON; Luau only", "response": "Plain text"},
             {"method": "POST", "route": "/lua/decompile", "body": "Base64 or JSON with dialect", "response": "Plain text"},
@@ -406,7 +418,17 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
             raise HTTPException(status_code=response.status_code, detail=detail)
         source = response.text
     if output == "api":
-        return JSONResponse({"ok": True, "output": source, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "version": VERSION})
+        # This Vercel Function processes the request synchronously.
+        # queuePosition=0 indicates immediate handling; no persistent IP queue is used.
+        return JSONResponse({
+            "data": source,
+            "queuePosition": 0,
+            "ok": True,
+            "output": source,  # backwards-compatible alias
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "size": len(data),
+            "version": VERSION,
+        })
     if output == "dual" and is_json and (options_present or "application/json" in (request.headers.get("accept") or "").lower()):
         # Canonical Xynx request (JSON including script + options) -> {data}.
         return JSONResponse({"data": source, "meta": {"version": VERSION, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "filename": filename}})

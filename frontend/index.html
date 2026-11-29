@@ -267,7 +267,6 @@
             <div class="mode-tabs" role="group" aria-label="Bytecode input mode">
               <button type="button" data-mode="file" aria-pressed="true">File</button>
               <button type="button" data-mode="encoded" aria-pressed="false">Hex / Base64</button>
-              <button type="button" data-mode="raw" aria-pressed="false">Raw</button>
             </div>
             <label class="drop" id="drop" tabindex="0">
               <input type="file" id="file">
@@ -418,7 +417,7 @@
   const BASE_SHOWN = API_SHOWN.replace(/\/decompile$/, "");
   $("curl-luau").textContent = `curl -X POST ${BASE_SHOWN}/luau/decompile --data-binary "$(base64 -w0 script.luauc)"`;
   $("curl-konstant").textContent = `curl -X POST ${BASE_SHOWN}/konstant/decompile -H "Content-Type: application/octet-stream" --data-binary @script.luauc`;
-  $("curl-api").textContent = `curl -X POST ${BASE_SHOWN}/api/decompile -H "Content-Type: application/json" -d "{\"bytecodeBase64\":\"$(base64 -w0 script.luauc)\"}"`;
+  $("curl-api").textContent = `curl -X POST ${BASE_SHOWN}/api/decompile -H "Content-Type: application/json" -d "{\"script\":\"$(base64 -w0 script.luauc)\",\"options\":{\"renamingType\":\"INFER\",\"upvalueComment\":true,\"upvalueCommentInline\":false,\"lineDefinedComment\":true,\"resolveUnicode\":true,\"parameterTypeAnnotations\":true}}"`;
   $("curl-health").textContent = `curl ${BASE_SHOWN}/health`;
   $("curl-disasm").textContent = `curl -X POST ${BASE_SHOWN}/api/disassemble -H "Content-Type: application/json" -d "{\"bytecodeBase64\":\"$(base64 -w0 script.luauc)\"}"`;
   $("curl-clean").textContent = `curl -X POST ${BASE_SHOWN}/api/clean -H "Content-Type: application/json" -d '{"source":"local v1 = game:GetService(\"Players\")","mode":"offline"}'`;
@@ -429,7 +428,7 @@
     ["GET", "/health", "none", "JSON site + live engine status; 502 if unavailable"],
     ["GET", "/languages", "none", "JSON language and endpoint catalog"],
     ["POST", "/decompile", 'JSON {script, dialect?, options?} or Base64 body', "Plain text; JSON {data} when options are supplied"],
-    ["POST", "/api/decompile", "JSON {bytecodeBase64} (also accepts script)", "JSON {ok, output}"],
+    ["POST", "/api/decompile", 'JSON {"script":"<base64>","options"?}', "JSON {data, queuePosition}"],
     ["POST", "/v1/decompile, /v4/decompile, /bytefall/decompile", "Same as /decompile", "Plain text; Luau on this deployment"],
     ["POST", "/luau/decompile", "Base64 text or JSON; Luau only", "Plain text"],
     ["POST", "/lua/decompile", "Base64 text or JSON; Luau here, Lua requires external WASM", "Plain text"],
@@ -528,8 +527,7 @@
   function pick(f) {
     if (!f) return;
     if (f.size > MAX_BYTES) { file = null; fileName.textContent = "None"; goBtn.disabled = disassembleBtn.disabled = true; setStatus("File exceeds 3 MB", "err"); return; }
-    const keepRawMode = inputMode === "raw";
-    file = f; setInputMode(keepRawMode ? "raw" : "file"); fileName.textContent = `${f.name} (${fmtBytes(f.size)})`;
+    file = f; setInputMode("file"); fileName.textContent = `${f.name} (${fmtBytes(f.size)})`;
     goBtn.disabled = disassembleBtn.disabled = false; setStatus("Ready", "ok");
   }
   fileInput.addEventListener("change", () => pick(fileInput.files[0]));
@@ -583,16 +581,20 @@
       if (!bytes.length) throw new Error("Empty bytecode input.");
       if (bytes.length > MAX_BYTES) throw new Error("Input exceeds the 3 MB limit.");
       const dialect = dialectSelect.value;
-      const options = { naming: { mode: renamingSelect.value } };
+      const options = {
+        renamingType: renamingSelect.value === "heuristic" ? "INFER" : "RAW",
+        upvalueComment: true,
+        upvalueCommentInline: false,
+        lineDefinedComment: true,
+        resolveUnicode: true,
+        parameterTypeAnnotations: true
+      };
       let endpoint, init;
       if (disassemble) {
         endpoint = "/api/disassemble";
-        init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bytecodeBase64: bytesToBase64(bytes), dialect, options }) };
-      } else if (inputMode === "raw") {
-        endpoint = `/konstant/decompile?dialect=${encodeURIComponent(dialect)}&renaming=${renamingSelect.value === "heuristic" ? "INFER" : "RAW"}`;
-        init = { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: bytes };
+        init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bytecodeBase64: bytesToBase64(bytes), dialect }) };
       } else {
-        endpoint = "/decompile";
+        endpoint = "/api/decompile";
         init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ script: bytesToBase64(bytes), dialect, options }) };
       }
       const res = await fetch(endpoint, init);
@@ -600,8 +602,16 @@
       if (res.status === 429) throw new Error("Rate limited. Wait a minute and retry.");
       if (!res.ok) throw new Error(`Server returned ${res.status}. ${responseText.slice(0, 180)}`);
       let resultText = responseText;
-      if (!disassemble && inputMode !== "raw") {
-        try { const payload = JSON.parse(responseText); if (payload && typeof payload.data === "string") resultText = payload.data; } catch { /* plain-text response */ }
+      if (!disassemble) {
+        try {
+          const payload = JSON.parse(responseText);
+          if (payload && typeof payload.data === "string") resultText = payload.data;
+          else if (payload && typeof payload.output === "string") resultText = payload.output;
+          else if (payload && typeof payload.error === "string") throw new Error(payload.error);
+        } catch (parseErr) {
+          if (parseErr instanceof Error && parseErr.message !== "Unexpected end of JSON input") throw parseErr;
+          /* retain plain-text responses for compatibility */
+        }
       }
       const ms = performance.now() - t0, lines = resultText.split(/\r?\n/).length;
       outputText = resultText; render(resultText); showStats(bytes.length, lines, ms);
@@ -638,7 +648,8 @@
   copyBtn.addEventListener("click", () => copyText(outputText, (ok) =>
     setStatus(ok ? "Copied" : "Copy failed. Select the output manually.", ok ? "ok" : "err")));
   saveBtn.addEventListener("click", () => {
-    const name = (file ? file.name.replace(/\.[^.]+$/, "") : "script") + ".lua";
+    const baseName = inputMode === "encoded" ? "script" : (file ? file.name.replace(/\.[^.]+$/, "") : "script");
+    const name = baseName + ".lua";
     const url = URL.createObjectURL(new Blob([outputText], { type: "text/plain" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: name });
     document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);

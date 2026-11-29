@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Optional full-featured API origin (Railway). Leave empty to use same-origin Vercel API. -->
+<meta name="xynx-api-base" content="">
 <title>Xynx Decompiler 7v — Luau / Lua / LuaJIT Decompiler</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -403,9 +405,12 @@
 
 <script>
 (() => {
-  // Same-origin endpoint served by _worker.js.
-  const API_URL = "/decompile";
-  const API_SHOWN = location.protocol.startsWith("http") ? location.origin + API_URL : API_URL;
+  // Defaults to same-origin. Set the xynx-api-base meta tag to the public
+  // Railway API origin to use native Lua/LuaJIT engines from the Vercel UI.
+  const API_BASE = (document.querySelector('meta[name="xynx-api-base"]')?.content || "").trim().replace(/\/+$/, "");
+  const apiUrl = (path) => API_BASE ? API_BASE + (path.startsWith("/") ? path : "/" + path) : path;
+  const API_URL = apiUrl("/decompile");
+  const API_SHOWN = API_BASE || (location.protocol.startsWith("http") ? location.origin : "") ;
   const MAX_BYTES = 3 * 1024 * 1024;
   const $ = (id) => document.getElementById(id);
 
@@ -609,7 +614,7 @@
         endpoint = "/api/decompile";
         init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ script: bytesToBase64(bytes), dialect, options }) };
       }
-      const res = await fetch(endpoint, init);
+      const res = await fetch(apiUrl(endpoint), init);
       const responseText = await res.text();
       if (!res.ok) {
         let serverMessage = responseText.slice(0, 240);

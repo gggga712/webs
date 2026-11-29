@@ -15,7 +15,14 @@ from typing import Any, Callable
 from parser import decompile as python_decompile
 
 
-ENGINE_TIMEOUT_SECONDS = max(5, int(os.getenv("XYNX_ENGINE_TIMEOUT", "55")))
+def _engine_timeout() -> int:
+    try:
+        return min(300, max(10, int(os.getenv("XYNX_ENGINE_TIMEOUT", "120"))))
+    except (TypeError, ValueError):
+        return 120
+
+
+ENGINE_TIMEOUT_SECONDS = _engine_timeout()
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
 
 
@@ -36,11 +43,26 @@ def _resolve_binary(env_name: str, default_name: str) -> str | None:
     return shutil.which(candidate)
 
 
+def _reject_failure_text(source: str, engine: str) -> str:
+    """Reject human-readable failure banners mistakenly emitted as source."""
+    lowered = source.lower()
+    failure_markers = (
+        "failed to decompile. reason:",
+        "decompiler timed out",
+        "decompilation timed out",
+    )
+    if any(marker in lowered for marker in failure_markers):
+        raise EngineExecutionError(f"{engine} reported a decompilation failure instead of source")
+    if not source.strip():
+        raise EngineExecutionError(f"{engine} returned empty source")
+    return source
+
+
 def _read_source(path: Path) -> str:
     raw = path.read_bytes()
     if not raw or len(raw) > MAX_SOURCE_BYTES:
         raise EngineExecutionError("engine returned empty or oversized source")
-    return raw.decode("utf-8-sig")
+    return _reject_failure_text(raw.decode("utf-8-sig"), "JTE")
 
 
 def _run_jte(binary: str, bytecode: bytes, output_suffix: str = '.luau') -> str:
@@ -81,11 +103,11 @@ def _run_pumbaa(binary: str, bytecode: bytes) -> str:
             raise EngineExecutionError("Pumbaa backend returned no source")
         if len(result.stdout) > MAX_SOURCE_BYTES:
             raise EngineExecutionError("Pumbaa backend returned oversized source")
-        return result.stdout.decode("utf-8-sig")
+        return _reject_failure_text(result.stdout.decode("utf-8-sig"), "Pumbaa")
 
 
 def _engine_order() -> list[str]:
-    raw = os.getenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa,python")
+    raw = os.getenv("XYNX_LUAU_ENGINE_ORDER", "pumbaa,jte,python")
     requested = [name.strip().lower() for name in raw.split(",") if name.strip()]
     order = [name for name in requested if name in {"jte", "pumbaa", "python"}]
     if "python" not in order:

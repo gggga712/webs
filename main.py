@@ -24,10 +24,14 @@ from redis.exceptions import RedisError
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from parser import build_cfg, build_ssa, type_metadata_report, decompile as python_decompile, disassemble, parse_bytecode
-from engines.luau_backends import decompile_luau as hybrid_luau_decompile, engine_status as luau_engine_status
+from engines.luau_backends import (
+    decompile_luau as hybrid_luau_decompile,
+    decompile_standard_lua,
+    engine_status as luau_engine_status,
+)
 from cleaner import offline_clean
 
-VERSION = "7.2.0"
+VERSION = "7.3.0"
 # Vercel has a hard request-body ceiling around 4.5 MB. The standalone ASGI
 # deployment can accept 8 MB JSON bodies and up to 6 MiB decoded bytecode.
 ON_VERCEL = bool(os.getenv("VERCEL"))
@@ -36,7 +40,7 @@ MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(4_300_000 if ON_VERCE
 API_QUEUE_PER_IP = int(os.getenv("API_QUEUE_PER_IP", "5"))
 API_DECOMPILE_CONCURRENCY = max(1, int(os.getenv("API_DECOMPILE_CONCURRENCY", "1")))
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "30"))
-DIALECTS = {"auto", "luau"}
+DIALECTS = {"auto", "luau", "lua51", "lua52", "lua53", "lua54", "lua55", "luajit"}
 B64_RE = re.compile(r"^[A-Za-z0-9+/_-]+={0,2}$")
 BASE_DIR = Path(__file__).resolve().parent
 INDEX_FILE = BASE_DIR / "frontend" / "index.html"
@@ -105,13 +109,15 @@ async def _api_decompile_queued(
             _api_queue_counts[ip] = depth + 1
     try:
         async with _api_decompile_semaphore:
-            if dialect == "luau":
-                try:
+            try:
+                if dialect == "luau":
                     source = await asyncio.to_thread(hybrid_luau_decompile, data, filename=filename, options=options)
-                except ValueError as exc:
-                    raise HTTPException(status_code=422, detail=f"Invalid bytecode: {exc}")
-                except Exception as exc:
-                    raise HTTPException(status_code=500, detail=f"Decompilation process failed: {type(exc).__name__}")
+                else:
+                    source = await asyncio.to_thread(decompile_standard_lua, data, filename=filename, options=options)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid bytecode: {exc}")
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"Decompilation process failed: {type(exc).__name__}: {exc}")
             return JSONResponse({"data": source, "queuePosition": depth})
     finally:
         if redis_client is not None:
@@ -346,10 +352,10 @@ async def health():
         "runtime": "vercel-functions" if os.getenv("VERCEL") else "python-asgi",
         "status": "up" if overall_ok else "degraded",
         "engines": engines,
-        "features": {"luau": luau_ok, "lua_family": False},
+        "features": {"luau": luau_ok, "lua_family": bool(engines.get("luau_backends", {}).get("lua_family", {}).get("available"))},
         "maxBytes": MAX_BYTES,
         "upload": "user-supplied bytecode only",
-        "note": "Luau is the only supported source format.",
+        "note": "Roblox Luau and standard Lua/LuaJIT bytecode are supported when the matching engine is installed.",
     }
     return JSONResponse(payload, status_code=200 if overall_ok else 502)
 
@@ -357,15 +363,21 @@ async def health():
 @app.get("/languages")
 async def languages():
     languages_list = [
-        {"id": "auto", "name": "Roblox Luau (auto)", "dialect": "auto"},
-        {"id": "luau", "name": "Roblox Luau", "dialect": "luau"},
+        {"id": "auto", "name": "Auto detect", "dialect": "auto"},
+        {"id": "luau", "name": "Roblox Luau", "dialect": "luau", "extension": ".luau"},
+        {"id": "lua51", "name": "Lua 5.1", "dialect": "lua51", "extension": ".lua"},
+        {"id": "lua52", "name": "Lua 5.2", "dialect": "lua52", "extension": ".lua"},
+        {"id": "lua53", "name": "Lua 5.3", "dialect": "lua53", "extension": ".lua"},
+        {"id": "lua54", "name": "Lua 5.4", "dialect": "lua54", "extension": ".lua"},
+        {"id": "lua55", "name": "Lua 5.5", "dialect": "lua55", "extension": ".lua"},
+        {"id": "luajit", "name": "LuaJIT 2.0 / 2.1", "dialect": "luajit", "extension": ".lua"},
     ]
     return {
         "service": "Xynx Decompiler 7v",
         "version": VERSION,
         "languages": languages_list,
-        "engineAvailability": {"luau": True, "lua_family": False},
-        "engineNote": "Luau is the only supported input and output language.",
+        "engineAvailability": {"luau": True, "lua_family": bool(luau_engine_status().get("lua_family", {}).get("available"))},
+        "engineNote": "Lua-family bytecode uses the JTE native Rust backend; Roblox Luau uses the Luau hybrid backend.",
         "endpoints": [
             {"method": "GET", "route": "/", "body": "none", "response": "Website or service info JSON"},
             {"method": "GET", "route": "/health", "body": "none", "response": "Site and engine status JSON"},
@@ -373,7 +385,8 @@ async def languages():
             {"method": "POST", "route": "/decompile", "body": 'JSON {"script", "dialect"?, "options"?} or Base64 body', "response": "Plain text; JSON {data} when options supplied"},
             {"method": "POST", "route": "/api/decompile", "body": 'JSON {"script":"<base64>","options"?}', "response": "JSON {data, queuePosition} with legacy ok/output aliases"},
             {"method": "POST", "route": "/v1/decompile, /v4/decompile, /bytefall/decompile", "body": "Same as /decompile", "response": "Plain text"},
-            {"method": "POST", "route": "/luau/decompile", "body": "Base64 or JSON; Luau only", "response": "Plain text"},
+            {"method": "POST", "route": "/luau/decompile", "body": "Base64 or JSON; Luau only", "response": "Plain text .luau"},
+            {"method": "POST", "route": "/lua/decompile", "body": "Base64 or JSON; Lua 5.x / LuaJIT bytecode", "response": "Plain text .lua"},
 
             {"method": "POST", "route": "/konstant/decompile", "body": "Raw bytes or Base64 text", "response": "Plain text"},
             {"method": "POST", "route": "/api/disassemble", "body": 'JSON {"bytecodeBase64"} / {"bytecode"}', "response": "Plain-text Luau disassembly"},
@@ -388,10 +401,15 @@ async def languages():
 
 
 def _effective_dialect(data: bytes, requested: str) -> str:
-    """Treat every accepted request as Roblox Luau bytecode."""
+    """Validate explicit modes and detect standard Lua/LuaJIT signatures in auto mode."""
     if requested == "auto":
+        if data.startswith(b"\x1bLua"):
+            version = data[4]
+            return {0x51: "lua51", 0x52: "lua52", 0x53: "lua53", 0x54: "lua54", 0x55: "lua55"}.get(version, "lua")
+        if data.startswith(b"\x1bLJ"):
+            return "luajit"
         return "luau"
-    return "luau"
+    return requested
 
 
 async def _decompile_route(request: Request, output: str, forced_dialect: str | None = None):
@@ -408,7 +426,10 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"Luau decompilation failed: {exc}")
     else:
-        raise HTTPException(status_code=400, detail="Xynx accepts Roblox Luau bytecode only")
+        try:
+            source = decompile_standard_lua(data, filename=filename, options=options)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Lua/LuaJIT decompilation failed: {exc}")
     if output == "dual" and is_json and (options_present or "application/json" in (request.headers.get("accept") or "").lower()):
         return JSONResponse({"data": source, "meta": {"version": VERSION, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "filename": filename}})
     return PlainTextResponse(source, media_type="text/plain; charset=utf-8")
@@ -429,6 +450,11 @@ async def decompile_aliases(request: Request):
 @app.post("/luau/decompile")
 async def decompile_luau(request: Request):
     return await _decompile_route(request, "text", "luau")
+
+
+@app.post("/lua/decompile")
+async def decompile_standard_lua_route(request: Request):
+    return await _decompile_route(request, "text", "auto")
 
 
 @app.post("/konstant/decompile")

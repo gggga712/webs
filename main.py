@@ -136,7 +136,8 @@ async def security_and_rate_limit(request: Request, call_next):
             _rate_hits[client_ip] = (count, reset)
         if count > RATE_LIMIT_PER_MIN:
             retry = max(1, int(reset - now))
-            response = JSONResponse({"ok": False, "error": "Rate limit exceeded; retry shortly."}, status_code=429, headers={"Retry-After": str(retry)})
+            payload = {"error": "Rate limit exceeded; retry shortly."} if request.url.path == "/api/decompile" else {"ok": False, "error": "Rate limit exceeded; retry shortly."}
+            response = JSONResponse(payload, status_code=429, headers={"Retry-After": str(retry)})
     if response is None:
         response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")

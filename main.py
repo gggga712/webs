@@ -20,6 +20,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from parser import build_cfg, decompile as python_decompile, disassemble, parse_bytecode
@@ -63,6 +65,18 @@ _rate_hits: dict[str, tuple[int, float]] = {}
 _api_queue_lock = asyncio.Lock()
 _api_queue_counts: dict[str, int] = {}
 _api_decompile_semaphore = asyncio.Semaphore(API_DECOMPILE_CONCURRENCY)
+_redis_queue_client: Redis | None = None
+_REDIS_ACQUIRE = "local current = tonumber(redis.call('GET', KEYS[1]) or '0')\nlocal limit = tonumber(ARGV[1])\nif current >= limit then return -1 end\ncurrent = redis.call('INCR', KEYS[1])\nredis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))\nreturn current - 1"
+_REDIS_RELEASE = "local current = redis.call('DECR', KEYS[1])\nif current <= 0 then redis.call('DEL', KEYS[1]) end\nreturn current"
+
+def _redis_queue() -> Redis | None:
+    global _redis_queue_client
+    url = os.getenv('REDIS_URL', '').strip()
+    if not url:
+        return None
+    if _redis_queue_client is None:
+        _redis_queue_client = Redis.from_url(url, decode_responses=True)
+    return _redis_queue_client
 
 
 def _request_ip(request: Request) -> str:
@@ -74,11 +88,21 @@ async def _api_decompile_queued(
     request: Request, data: bytes, dialect: str, options: dict[str, Any], filename: str | None
 ) -> JSONResponse:
     ip = _request_ip(request)
-    async with _api_queue_lock:
-        depth = _api_queue_counts.get(ip, 0)
-        if depth >= API_QUEUE_PER_IP:
+    redis_client = _redis_queue()
+    redis_key = "xynx:api:inflight:" + hashlib.sha256(ip.encode("utf-8")).hexdigest()
+    if redis_client is not None:
+        try:
+            depth = int(await redis_client.eval(_REDIS_ACQUIRE, 1, redis_key, API_QUEUE_PER_IP, 3600))
+        except RedisError:
+            raise HTTPException(status_code=503, detail="Shared queue is temporarily unavailable")
+        if depth < 0:
             raise HTTPException(status_code=429, detail="Too many queued requests for your IP")
-        _api_queue_counts[ip] = depth + 1
+    else:
+        async with _api_queue_lock:
+            depth = _api_queue_counts.get(ip, 0)
+            if depth >= API_QUEUE_PER_IP:
+                raise HTTPException(status_code=429, detail="Too many queued requests for your IP")
+            _api_queue_counts[ip] = depth + 1
     try:
         async with _api_decompile_semaphore:
             if dialect == "luau":
@@ -99,12 +123,18 @@ async def _api_decompile_queued(
                 source = response.text
             return JSONResponse({"data": source, "queuePosition": depth})
     finally:
-        async with _api_queue_lock:
-            remaining = _api_queue_counts.get(ip, 1) - 1
-            if remaining <= 0:
-                _api_queue_counts.pop(ip, None)
-            else:
-                _api_queue_counts[ip] = remaining
+        if redis_client is not None:
+            try:
+                await redis_client.eval(_REDIS_RELEASE, 1, redis_key)
+            except RedisError:
+                pass  # Admission-key TTL is the cleanup fallback.
+        else:
+            async with _api_queue_lock:
+                remaining = _api_queue_counts.get(ip, 1) - 1
+                if remaining <= 0:
+                    _api_queue_counts.pop(ip, None)
+                else:
+                    _api_queue_counts[ip] = remaining
 
 
 @app.exception_handler(HTTPException)

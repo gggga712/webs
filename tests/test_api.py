@@ -107,3 +107,39 @@ def test_api_decompile_request_body_limit_uses_error_envelope(monkeypatch):
     assert response.status_code == 413
     assert "error" in response.json()
     assert "detail" not in response.json()
+
+
+
+def test_languages_lists_lua_family_and_luau():
+    response = client.get("/languages")
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()["languages"]}
+    assert {"luau", "lua51", "lua52", "lua53", "lua54", "lua55", "luajit", "auto"} <= ids
+
+
+def test_auto_detect_standard_lua_routes_to_jte(monkeypatch):
+    captured = {}
+    def fake_decompile(data, filename=None, options=None):
+        captured["data"] = data
+        return "-- standard Lua output"
+    monkeypatch.setattr(main, "decompile_standard_lua", fake_decompile)
+    bytecode = b"\\x1bLua\\x54mock-bytecode"
+    encoded = base64.b64encode(bytecode).decode("ascii")
+    response = client.post("/api/decompile", json={"script": encoded, "dialect": "auto"})
+    assert response.status_code == 200
+    assert response.json()["data"] == "-- standard Lua output"
+    assert captured["data"] == bytecode
+
+
+def test_auto_detect_luajit_routes_to_jte(monkeypatch):
+    captured = {}
+    def fake_decompile(data, filename=None, options=None):
+        captured["data"] = data
+        return "-- LuaJIT output"
+    monkeypatch.setattr(main, "decompile_standard_lua", fake_decompile)
+    bytecode = b"\\x1bLJ\\x02mock-bytecode"
+    encoded = base64.b64encode(bytecode).decode("ascii")
+    response = client.post("/api/decompile", json={"script": encoded, "dialect": "auto"})
+    assert response.status_code == 200
+    assert response.json()["data"] == "-- LuaJIT output"
+    assert captured["data"] == bytecode

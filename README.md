@@ -1,12 +1,12 @@
 # Xynx Decompiler 7v — Vercel Edition
 
-A Vercel-ready FastAPI application for **best-effort decompilation of user-supplied Roblox Luau bytecode into Luau source (.luau)**. The free Hobby plan is intended for personal, non-commercial use and has monthly usage limits. It includes the existing Xynx Python Luau parser, disassembler, CFG builder, offline cleaner, upload UI, and API routes.
+A FastAPI application for decompiling user-supplied Roblox Luau bytecode into Luau source (.luau). The API keeps one stable contract while optionally routing requests through native JTE and Pumbaa Rust engines, with the Xynx Python parser as an always-available fallback. Vercel continues to use the Python fallback; the native hybrid runtime is built by Docker for Railway or other container hosts.
 
 ## Deploy
 
 See [`VERCEL_DEPLOY.md`](./VERCEL_DEPLOY.md). The root `main.py` exports `app`, `requirements.txt` installs the Python runtime dependencies, and `vercel.json` sets a 60-second function duration.
 
-## What works in this Vercel build
+## Decompiler engines\n\n- **JTE** — preferred native engine when installed; upstream documents Luau bytecode v3–v14 support.\n- **PumbaaDev** — secondary native engine; upstream documents Luau bytecode v3–v9 support.\n- **Xynx Python parser** — final fallback and the engine used by Vercel.\n- **xgladius/luauDec** — tracked for research only; not bundled because the inspected upstream has no declared license and its current CLI is a hard-coded demo rather than a bytecode-file interface.\n\nSee [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for pinned revisions, licenses, environment variables, and deployment details.\n\n## What works in this Vercel build
 
 - `GET /` — Xynx web interface
 - `GET /health` — reports the bundled Luau parser as available
@@ -30,7 +30,7 @@ See [`VERCEL_DEPLOY.md`](./VERCEL_DEPLOY.md). The root `main.py` exports `app`, 
 6. This app does not connect to Roblox clients or retrieve private/server-only game scripts. Use only bytecode files you own or are authorized to inspect.
 7. The in-process rate limiter is per function instance; it is not a shared global rate limiter.
 
-## Local development
+## Hybrid container deployment\n\nThe multi-stage `Dockerfile.http` builds the pinned JTE and Pumbaa Rust binaries and installs the Python API. To use the hybrid Railway configuration, select `railway-hybrid.json` as the Railway config file. The existing `railway.json` and WebSocket-oriented `Dockerfile` are left unchanged.\n\n## Local development
 
 ```bash
 python -m venv .venv

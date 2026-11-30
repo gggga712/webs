@@ -163,11 +163,23 @@ def main() -> int:
             ("ok", "marker_mismatch", "timeout", "error", "unavailable", "unsupported_engine")}
         report["summary"][engine]["missing_fixture"] = sum(
             r.get("status") == "missing_fixture" for r in report["results"])
+        report["summary"][engine]["semantic_pass"] = sum(
+            r["results"].get(engine, {}).get("semantic", {}).get("status") == "semantic_pass"
+            for r in report["results"])
+        report["summary"][engine]["semantic_mismatch"] = sum(
+            r["results"].get(engine, {}).get("semantic", {}).get("status") == "semantic_mismatch"
+            for r in report["results"])
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(report["summary"], indent=2))
     print(f"Report written to: {args.output.resolve()}")
-    return 2 if not report["results"] or all(r.get("status") == "missing_fixture" for r in report["results"]) else 0
+    incomplete = not report["results"] or all(
+        r.get("status") == "missing_fixture" for r in report["results"])
+    semantic_failures = any(
+        result.get("semantic", {}).get("status") == "semantic_mismatch"
+        for row in report["results"] for result in row["results"].values()
+    )
+    return 2 if incomplete else (1 if semantic_failures else 0)
 
 if __name__ == "__main__":
     raise SystemExit(main())

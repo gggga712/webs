@@ -23,8 +23,23 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest
+          pip install pytest build
       - name: Build ReleaseLuau C++ VM
         run: bash scripts/build_releaseluau.sh
+      - name: Verify Python wheel includes the native VM
+        run: |
+          python -m build --wheel
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheels = sorted(Path("dist").glob("*.whl"))
+          assert wheels, "No wheel was produced"
+          with ZipFile(wheels[-1]) as wheel:
+              matches = [name for name in wheel.namelist() if name.endswith("engines/bin/releaseluau")]
+              assert matches, f"ReleaseLuau binary missing from wheel: {wheel.namelist()}"
+              info = wheel.getinfo(matches[0])
+              assert info.file_size > 0, "Bundled ReleaseLuau binary is empty"
+          print("ReleaseLuau binary is present in the built wheel")
+          PY
       - name: Run tests
         run: python -m pytest -q

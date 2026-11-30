@@ -29,6 +29,7 @@ See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for pinned upstream revis
 - `POST /api/disassemble`, `/api/cfg`, `/api/ssa` — Luau bytecode analysis
 - `POST /api/clean` — offline Luau source cleanup
 - `POST /api/compile` — compile Luau source when `luau-compile` is installed
+- `POST /api/obfuscate` — ReleaseLuau randomized VM obfuscation when configured
 
 Supported dialect values: `auto`, `luau`, `lua51`, `lua52`, `lua53`, `lua54`, `lua55`, `luajit`.
 

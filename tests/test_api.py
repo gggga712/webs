@@ -223,3 +223,22 @@ def test_non_api_decompile_engine_failure_uses_gateway_status(monkeypatch):
     response = client.post("/decompile", json={"script": encoded_sample()})
     assert response.status_code == 502
     assert "private native stderr" not in response.text
+
+
+
+def test_luau_source_text_gets_actionable_bytecode_error():
+    response = client.post(
+        "/luau/decompile",
+        content=b"return game:GetService('Players')",
+        headers={"content-type": "text/plain"},
+    )
+    assert response.status_code == 422
+    assert "source text, not compiled bytecode" in response.json()["detail"]
+    assert "ReleaseLuau" in response.json()["detail"]
+
+
+def test_release_luau_api_reports_unconfigured_engine(monkeypatch):
+    monkeypatch.delenv("RELEASE_LUAU_COMMAND", raising=False)
+    response = client.post("/api/obfuscate", json={"source": "print('hello')"})
+    assert response.status_code == 503
+    assert "RELEASE_LUAU_COMMAND" in response.json()["detail"]

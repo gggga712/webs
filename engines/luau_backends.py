@@ -1,7 +1,7 @@
 """Hybrid Luau decompiler runner.
 
-Native engines perform source recovery. The Python parser is an analysis-only
-fallback for structural parsing and disassembly; it never fabricates source.
+Native engines perform source recovery. The Python parser is analysis-only and
+must never be presented as recovered source.
 """
 from __future__ import annotations
 
@@ -11,8 +11,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
-
-from parser import decompile as python_decompile
 
 
 def _engine_timeout() -> int:
@@ -65,7 +63,7 @@ def _read_source(path: Path) -> str:
     return _reject_failure_text(raw.decode("utf-8-sig"), "JTE")
 
 
-def _run_jte(binary: str, bytecode: bytes, output_suffix: str = '.luau') -> str:
+def _run_jte(binary: str, bytecode: bytes, output_suffix: str = ".luau") -> str:
     with tempfile.TemporaryDirectory(prefix="xynx-jte-") as temp:
         input_path = Path(temp) / "input.luac"
         output_path = Path(temp) / ("output" + output_suffix)
@@ -107,26 +105,45 @@ def _run_pumbaa(binary: str, bytecode: bytes) -> str:
 
 
 def _engine_order() -> list[str]:
-    raw = os.getenv("XYNX_LUAU_ENGINE_ORDER", "pumbaa,jte,python")
+    # JTE supports Luau bytecode v3-v14; Pumbaa is retained as a secondary
+    # engine for older bytecode. The Python parser is intentionally excluded:
+    # it cannot reconstruct source code.
+    raw = os.getenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
     requested = [name.strip().lower() for name in raw.split(",") if name.strip()]
-    order = [name for name in requested if name in {"jte", "pumbaa", "python"}]
-    if "python" not in order:
-        order.append("python")
-    return order
+    return [name for name in requested if name in {"jte", "pumbaa"}]
 
 
 def engine_status() -> dict[str, Any]:
     jte = _resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler")
     pumbaa = _resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler")
-    available = {"jte": bool(jte), "pumbaa": bool(pumbaa), "python": True}
-    primary = next((name for name in _engine_order() if available.get(name)), "python")
+    available = {"jte": bool(jte), "pumbaa": bool(pumbaa)}
+    primary = next((name for name in _engine_order() if available.get(name)), "none")
     return {
         "order": _engine_order(),
         "primary": primary,
-        "jte": {"available": bool(jte), "binary": Path(jte).name if jte else None},
-        "pumbaa": {"available": bool(pumbaa), "binary": Path(pumbaa).name if pumbaa else None},
-        "python": {"available": True, "fallback": "analysis-only", "source_recovery": False},
-        "lua_family": {"available": bool(jte), "engine": "jte", "supports": ["Lua 5.1", "Lua 5.2", "Lua 5.3", "Lua 5.4", "Lua 5.5", "LuaJIT 2.0", "LuaJIT 2.1"]},
+        "jte": {
+            "available": bool(jte),
+            "binary": Path(jte).name if jte else None,
+            "supports": "Luau bytecode v3-v14",
+        },
+        "pumbaa": {
+            "available": bool(pumbaa),
+            "binary": Path(pumbaa).name if pumbaa else None,
+            "supports": "Luau bytecode v3-v9",
+        },
+        "python": {
+            "available": True,
+            "fallback": "analysis-only",
+            "source_recovery": False,
+        },
+        "lua_family": {
+            "available": bool(jte),
+            "engine": "jte",
+            "supports": [
+                "Lua 5.1", "Lua 5.2", "Lua 5.3", "Lua 5.4", "Lua 5.5",
+                "LuaJIT 2.0", "LuaJIT 2.1",
+            ],
+        },
         "xgladius_luauDec": {
             "available": False,
             "reason": "Upstream has no declared license and its current CLI demo does not accept bytecode input.",
@@ -140,48 +157,59 @@ def decompile_luau(
     filename: str | None = None,
     options: dict[str, Any] | None = None,
 ) -> str:
-    """Try configured native engines in order, then fall back to Xynx Python."""
-    options = options or {}
+    """Recover source with a native engine; never substitute diagnostic output."""
     binaries: dict[str, tuple[str | None, Callable[[str, bytes], str]]] = {
         "jte": (_resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler"), _run_jte),
         "pumbaa": (_resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler"), _run_pumbaa),
     }
     failures: list[str] = []
+    attempted = False
+
     for engine in _engine_order():
-        if engine == "python":
-            try:
-                return python_decompile(bytecode, filename=filename, options=options)
-            except ValueError:
-                # Invalid or unsupported bytecode is a client/input error, not
-                # an internal server failure.
-                raise
-            except Exception as exc:
-                failures.append(f"python: {type(exc).__name__}: {exc}")
-                break
         binary, runner = binaries[engine]
         if not binary:
             continue
+        attempted = True
         try:
             source = runner(binary, bytecode)
-            if not source.strip():
-                raise RuntimeError("empty decompiler output")
-            return source
+            return _reject_failure_text(source, engine)
         except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
             failures.append(f"{engine}: {type(exc).__name__}: {exc}")
+
     if failures:
-        raise EngineExecutionError("All configured Luau decompilers failed: " + " | ".join(failures))
-    return python_decompile(bytecode, filename=filename, options=options)
+        raise EngineExecutionError(
+            "All installed Luau decompilers failed: " + " | ".join(failures)
+        )
+    if not attempted:
+        raise EngineUnavailableError(
+            "No native Luau source decompiler is installed. Deploy with Dockerfile.http "
+            "to install JTE (Luau bytecode v3-v14). The bundled Python parser only "
+            "disassembles bytecode and cannot recover source."
+        )
+    raise EngineUnavailableError(
+        "No configured native Luau source decompiler is available. Check "
+        "XYNX_LUAU_ENGINE_ORDER and the native engine paths."
+    )
 
 
-
-def decompile_standard_lua(bytecode: bytes, *, filename: str | None = None, options: dict[str, Any] | None = None) -> str:
+def decompile_standard_lua(
+    bytecode: bytes,
+    *,
+    filename: str | None = None,
+    options: dict[str, Any] | None = None,
+) -> str:
     """Decompile standard Lua and LuaJIT bytecode through the JTE Rust engine."""
     binary = _resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler")
     if not binary:
-        raise EngineUnavailableError("Standard Lua/LuaJIT decompiler is not installed on this host; deploy the hybrid Docker image.")
+        raise EngineUnavailableError(
+            "Standard Lua/LuaJIT decompiler is not installed on this host; "
+            "deploy the hybrid Docker image."
+        )
     try:
         return _run_jte(binary, bytecode, output_suffix=".lua")
     except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
         if isinstance(exc, subprocess.TimeoutExpired):
             raise
-        raise EngineExecutionError(f"JTE could not decompile the supplied Lua/LuaJIT bytecode: {type(exc).__name__}") from exc
+        raise EngineExecutionError(
+            f"JTE could not decompile the supplied Lua/LuaJIT bytecode: {type(exc).__name__}"
+        ) from exc

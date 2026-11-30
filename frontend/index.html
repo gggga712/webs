@@ -387,8 +387,8 @@
     <div class="pre-wrap"><pre class="block" id="curl-health"></pre><button data-copy="curl-health">Copy</button></div>
     <h3>Headers and query parameters</h3>
     <p><code>Content-Type: application/json</code> is used for JSON. Send raw bytecode to <code>/konstant/decompile</code> as binary or <code>text/plain</code>. <code>Authorization: Bearer &lt;token&gt;</code> is only required when the upstream engine is protected.</p>
-    <p>This service supports Roblox Luau, standard Lua 5.1–5.5 and LuaJIT 2.0/2.1 bytecode. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is available at <code>/api/disassemble</code>.</p>
-    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Standard Lua 5.x and LuaJIT bytecode are decompiled with the JTE native Rust engine on the hybrid container deployment. <code>/api/disassemble</code> and <code>/api/cfg</code> support Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
+    <p>This service supports Roblox Luau, standard Lua 5.1–5.5 and LuaJIT 2.0/2.1 bytecode. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is not implemented yet and returns HTTP 501.</p>
+    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Standard Lua 5.x and LuaJIT bytecode are decompiled with the JTE native Rust engine on the hybrid container deployment. <code>/api/disassemble</code> currently returns HTTP 501. <code>/api/cfg</code> supports Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
     <h3>Toolkit requests</h3>
     <p>Disassemble Luau bytecode:</p>
     <div class="pre-wrap"><pre class="block" id="curl-disasm"></pre><button data-copy="curl-disasm">Copy</button></div>
@@ -403,8 +403,10 @@
       <div class="panel field"><div class="val">405 · Method not allowed</div><div class="route-meta">Decompile endpoints require POST.</div></div>
       <div class="panel field"><div class="val">413 · Too large</div><div class="route-meta">Decoded bytecode exceeds 4 MB.</div></div>
       <div class="panel field"><div class="val">422 · Cannot decompile</div><div class="route-meta">Invalid bytecode or unsupported bytecode version.</div></div>
-      <div class="panel field"><div class="val">429 · Rate limited</div><div class="route-meta">Too many requests from this IP within one minute.</div></div>
+      <div class="panel field"><div class="val">429 · Rate limited</div><div class="route-meta">Per-IP queue is limited to 5 pending requests.</div></div>
       <div class="panel field"><div class="val">501 · Not implemented</div><div class="route-meta">Reserved for operations not implemented by this deployment.</div></div>
+      <div class="panel field"><div class="val">401 · Unauthorized</div><div class="route-meta">A protected upstream engine rejected its bearer token.</div></div>
+      <div class="panel field"><div class="val">500 · Internal error</div><div class="route-meta">The engine failed while processing the request.</div></div>
       <div class="panel field"><div class="val">502 · Engine unavailable</div><div class="route-meta">The upstream engine cannot be reached; check /health.</div></div>
     </div>
   </div>
@@ -459,7 +461,7 @@
     ["POST", "/luau/decompile", "Base64 text or JSON; Luau only", "Plain text .luau"],
     ["POST", "/lua/decompile", "Base64 text or JSON; auto Lua 5.x / LuaJIT", "Plain text .lua"],
     ["POST", "/konstant/decompile", "Raw bytecode bytes", "Plain text; Luau on this deployment"],
-    ["POST", "/api/disassemble", "JSON {bytecodeBase64} or {bytecode}", "Plain-text Luau disassembly"],
+    ["POST", "/api/disassemble", "JSON {bytecodeBase64} or {bytecode}", "501 Not implemented on this deployment"],
     ["POST", "/api/cfg", "JSON {bytecodeBase64} or {script}", "Structured CFG + prototype metadata"],
     ["POST", "/api/clean", "JSON {source, mode?}", "Offline Luau source cleanup"],
     ["POST", "/api/compile", "JSON {source, filename?}", "503 until a Luau compiler binary is configured"],
@@ -669,7 +671,7 @@
         if (history.length > 8) history.pop();
         renderHistory();
       }
-      copyBtn.disabled = saveBtn.disabled = false;
+      copyBtn.disabled = saveLuaBtn.disabled = false;
       setStatus("Done", "ok");
     } catch (err) {
       setStatus(err instanceof TypeError ? "Request blocked. Check the API origin and CORS settings." : err.message, "err");
@@ -677,7 +679,7 @@
       busy = false;
       const hasInput = inputMode === "encoded" ? !!encodedInput.value.trim() : inputMode === "raw" ? !!rawInput.value : !!file;
       goBtn.disabled = !hasInput;
-      disassembleBtn.disabled = goBtn.disabled || !["luau", "auto"].includes($("dialect-select").value);
+      disassembleBtn.disabled = true;
     }
   }
   async function decompile() { return runEndpoint(false); }

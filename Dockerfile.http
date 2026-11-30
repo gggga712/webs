@@ -18,13 +18,12 @@ COPY engines/releaseluau/main.cpp ./main.cpp
 RUN c++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pedantic main.cpp -o /build/releaseluau-bin \
     && /build/releaseluau-bin --version
 
-# Small Python API runtime with all native executables bundled.
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MAX_REQUEST_BYTES=8388608 \
     MAX_BYTECODE_BYTES=6291456 \
-    XYNX_LUAU_ENGINE_ORDER=jte,pumbaa,python \
+    XYNX_LUAU_ENGINE_ORDER=jte,pumbaa \
     XYNX_JTE_DECOMPILER_BIN=/usr/local/bin/xynx-jte-decompiler \
     XYNX_PUMBAA_DECOMPILER_BIN=/usr/local/bin/luau-decompiler
 WORKDIR /app

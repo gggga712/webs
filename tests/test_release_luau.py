@@ -39,6 +39,12 @@ def test_release_luau_rejects_unsupported_luau_syntax():
     with pytest.raises(release_luau.ReleaseLuauError, match="unsupported|expected|return"):
         release_luau.obfuscate_luau_source("if true then print('x') end")
 
+def test_release_luau_rejects_implicit_global_assignment():
+    if not release_luau.release_luau_status()["available"]:
+        pytest.skip("native C++ binary is not built in this test environment")
+    with pytest.raises(release_luau.ReleaseLuauError, match="declared local"):
+        release_luau.obfuscate_luau_source("globalName = 42")
+
 def test_release_luau_rejects_oversized_source():
     with pytest.raises(release_luau.ReleaseLuauError, match="1 MB"):
         release_luau.obfuscate_luau_source("x" * (release_luau.MAX_SOURCE_BYTES + 1))

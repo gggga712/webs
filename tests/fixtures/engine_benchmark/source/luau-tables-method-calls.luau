@@ -4,4 +4,4 @@ function object:add(amount: number)
     return self.value
 end
 local values = { 2, 4, 6 }
-return object:add(values[2]), #values
+print(object:add(values[2]), #values)

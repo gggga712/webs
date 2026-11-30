@@ -74,3 +74,35 @@ def test_run_engine_propagates_timeout(monkeypatch):
     monkeypatch.setattr(benchmark_engines.subprocess, "run", fake_run)
     with pytest.raises(subprocess.TimeoutExpired):
         benchmark_engines.run_engine("pumbaa", "/fake/pumbaa", b"bytecode", 5)
+
+def test_verify_semantics_passes_when_runtime_outputs_match(tmp_path, monkeypatch):
+    fixture_root = benchmark_engines.ROOT / "tests" / "fixtures" / "engine_benchmark"
+    source = fixture_root / "source" / "luau-basic-arithmetic.luau"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("print(42)\\n", encoding="utf-8")
+    monkeypatch.setattr(benchmark_engines, "resolve_binary", lambda env, default: "/fake/luau")
+    monkeypatch.setattr(
+        benchmark_engines,
+        "run_runtime",
+        lambda runtime, path: (0, b"42\\n", b""),
+    )
+    result = benchmark_engines.verify_semantics(
+        {"dialect": "luau", "source": "source/luau-basic-arithmetic.luau"},
+        "print(42)\\n",
+    )
+    assert result["status"] == "semantic_pass"
+
+
+def test_verify_semantics_reports_mismatch(tmp_path, monkeypatch):
+    fixture_root = benchmark_engines.ROOT / "tests" / "fixtures" / "engine_benchmark"
+    source = fixture_root / "source" / "luau-basic-arithmetic.luau"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("print(42)\\n", encoding="utf-8")
+    monkeypatch.setattr(benchmark_engines, "resolve_binary", lambda env, default: "/fake/luau")
+    calls = iter([(0, b"42\\n", b""), (0, b"41\\n", b"")])
+    monkeypatch.setattr(benchmark_engines, "run_runtime", lambda runtime, path: next(calls))
+    result = benchmark_engines.verify_semantics(
+        {"dialect": "luau", "source": "source/luau-basic-arithmetic.luau"},
+        "print(41)\\n",
+    )
+    assert result["status"] == "semantic_mismatch"

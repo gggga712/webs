@@ -49,6 +49,54 @@ def run_engine(engine: str, binary: str, bytecode: bytes, timeout: int) -> tuple
             raise RuntimeError("engine emitted a failure banner instead of source")
         return source, elapsed, stderr
 
+def run_runtime(runtime: str, script_path: Path) -> tuple[int, bytes, bytes]:
+    result = subprocess.run(
+        [runtime, str(script_path)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=30,
+        check=False,
+    )
+    return result.returncode, result.stdout, result.stderr
+
+
+def verify_semantics(fixture: dict, recovered_source: str) -> dict:
+    """Compare deterministic CLI behavior of original and recovered source."""
+    runtime_names = {
+        "luau": ("XYNX_LUAU_RUNTIME_BIN", "luau"),
+        "lua54": ("XYNX_LUA54_RUNTIME_BIN", "lua5.4"),
+        "luajit21": ("XYNX_LUAJIT_RUNTIME_BIN", "luajit"),
+    }
+    dialect = fixture["dialect"]
+    env_name, default = runtime_names[dialect]
+    runtime = resolve_binary(env_name, default)
+    if not runtime:
+        return {"status": "runtime_unavailable", "runtime": default}
+    original = (ROOT / "tests" / "fixtures" / "engine_benchmark" / fixture["source"]).resolve()
+    if not original.is_file():
+        return {"status": "source_missing"}
+    with tempfile.TemporaryDirectory(prefix="xynx-semantic-") as temp:
+        recovered = Path(temp) / ("recovered.luau" if dialect == "luau" else "recovered.lua")
+        recovered.write_text(recovered_source, encoding="utf-8")
+        try:
+            expected = run_runtime(runtime, original)
+            actual = run_runtime(runtime, recovered)
+        except subprocess.TimeoutExpired:
+            return {"status": "runtime_timeout"}
+    equal = expected == actual
+    return {
+        "status": "semantic_pass" if equal else "semantic_mismatch",
+        "runtime": Path(runtime).name,
+        "expected_exit": expected[0],
+        "actual_exit": actual[0],
+        "expected_stdout": expected[1].decode("utf-8", "replace")[-4000:],
+        "actual_stdout": actual[1].decode("utf-8", "replace")[-4000:],
+        "expected_stderr": expected[2].decode("utf-8", "replace")[-2000:],
+        "actual_stderr": actual[2].decode("utf-8", "replace")[-2000:],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
@@ -93,11 +141,16 @@ def main() -> int:
             try:
                 source, elapsed, stderr = run_engine(engine, binary, bytecode, args.timeout)
                 missing = [m for m in fixture.get("required_source_markers", []) if m not in source]
-                row["results"][engine] = {"status": "ok" if not missing else "marker_mismatch",
+                semantic = verify_semantics(fixture, source)
+                row["results"][engine] = {
+                    "status": "ok" if not missing else "marker_mismatch",
                     "duration_seconds": round(elapsed, 6),
                     "source_bytes": len(source.encode("utf-8")),
-                    "required_markers_missing": missing, "source": source,
-                    "stderr": stderr}
+                    "required_markers_missing": missing,
+                    "semantic": semantic,
+                    "source": source,
+                    "stderr": stderr,
+                }
             except subprocess.TimeoutExpired:
                 row["results"][engine] = {"status": "timeout", "timeout_seconds": args.timeout}
             except Exception as exc:

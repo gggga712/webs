@@ -239,7 +239,8 @@ def test_luau_source_text_gets_actionable_bytecode_error():
 
 def test_release_luau_api_reports_missing_native_binary(monkeypatch):
     monkeypatch.delenv("RELEASE_LUAU_COMMAND", raising=False)
-    monkeypatch.setattr(main, "_binary_path", lambda: None)
+    from engines import release_luau
+    monkeypatch.setattr(release_luau, "_binary_path", lambda: None)
     response = client.post("/api/obfuscate", json={"source": "print('hello')"})
     assert response.status_code == 503
     assert "C++17" in response.json()["detail"]

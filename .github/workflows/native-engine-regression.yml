@@ -1,0 +1,76 @@
+name: Native engine regression
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-engine-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install native build dependencies and Lua compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake git pkg-config lua5.4 luajit
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build official Luau compiler and runtime
+        run: |
+          git clone --depth 1 --branch 0.748 https://github.com/luau-lang/luau.git /tmp/luau
+          cmake -S /tmp/luau -B /tmp/luau/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/luau/build --target Luau.Compile.CLI Luau.Repl.CLI --parallel 2
+          echo "/tmp/luau/build" >> "$GITHUB_PATH"
+          /tmp/luau/build/luau-compile --help
+
+      - name: Build pinned JTE engine
+        run: |
+          git clone https://github.com/jte/lua-decompiler.git /tmp/jte
+          git -C /tmp/jte checkout feef0240126d8b0e34db0dff4c63608ccb2aa265
+          cargo build --manifest-path /tmp/jte/Cargo.toml --release -p cli --bin cli
+          echo "XYNX_JTE_DECOMPILER_BIN=/tmp/jte/target/release/cli" >> "$GITHUB_ENV"
+
+      - name: Build pinned Pumbaa Luau engine
+        run: |
+          git clone https://github.com/PumbaaDev/luau-decompiler.git /tmp/pumbaa
+          git -C /tmp/pumbaa checkout ee07098c31e11601a9ca434bc12932a4ded65f7b
+          cargo build --manifest-path /tmp/pumbaa/Cargo.toml --release -p luau-cli --bin luau-decompiler
+          echo "XYNX_PUMBAA_DECOMPILER_BIN=/tmp/pumbaa/target/release/luau-decompiler" >> "$GITHUB_ENV"
+
+      - name: Generate real compiler bytecode fixtures
+        env:
+          LUAU_COMPILE_BIN: /tmp/luau/build/luau-compile
+          LUA54_COMPILER_BIN: /usr/bin/luac5.4
+          LUAJIT_COMPILER_BIN: /usr/bin/luajit
+        run: python tools/generate_benchmark_fixtures.py
+
+      - name: Run native decompiler benchmark
+        run: |
+          python tools/benchmark_engines.py \
+            --manifest tests/fixtures/engine_benchmark/manifest.json \
+            --output engine-benchmark-report.json
+          cat engine-benchmark-report.json
+
+      - name: Upload bytecode fixtures and benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xynx-native-engine-regression
+          path: |
+            tests/fixtures/engine_benchmark/bytecode/
+            tests/fixtures/engine_benchmark/provenance.json
+            engine-benchmark-report.json
+          if-no-files-found: warn

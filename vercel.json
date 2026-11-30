@@ -8,10 +8,7 @@
       "root": ".",
       "entrypoint": "main:app",
       "framework": "fastapi",
-      "buildCommand": "bash scripts/build_releaseluau.sh",
-      "includeFiles": [
-        "engines/bin/releaseluau"
-      ]
+      "buildCommand": "bash scripts/build_releaseluau.sh"
     }
   },
   "rewrites": [

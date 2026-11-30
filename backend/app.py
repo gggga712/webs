@@ -504,7 +504,7 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
         if forced_dialect == "luau" and (not data or data[0] > 14):
             raise HTTPException(
                 status_code=422,
-                detail="Received Luau source text or an invalid header, not compiled bytecode. Compile it with ReleaseLuau before decompiling.",
+                detail="Received Luau source text, not compiled bytecode (or an invalid bytecode header). Compile it with ReleaseLuau before decompiling.",
             )
         try:
             source = hybrid_luau_decompile(data, filename=filename, options=options)

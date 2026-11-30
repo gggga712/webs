@@ -1,44 +1,28 @@
 -- Xynx Decompiler provider for compatible SaveInstance builds.
 -- Load AFTER SaveInstance and BEFORE calling saveinstance().
 -- Only processes Script instances whose bytecode is available to the client.
+--
+-- Set getgenv().XYNX_API_URL to your native Railway/API deployment URL
+-- (for example: "https://your-service.up.railway.app/api/decompile").
+-- Raw bytecode is sent as application/octet-stream; no Base64 conversion.
 
 local ENV = (getgenv and getgenv()) or _G
-local API_URL = "https://xynxdecompile.vercel.app/api/decompile"
+local API_URL = ENV.XYNX_API_URL or "https://xynxdecompile.vercel.app/api/decompile"
 
 local httpRequest = request or http_request
 local getBytecode = getscriptbytecode
 local HttpService = game:GetService("HttpService")
 local waitFn = (task and task.wait) or wait
 
--- Shared gate: serializes requests even when SaveInstance uses parallel workers.
 local gate = ENV.__XynxRequestGate
 if type(gate) ~= "table" then
     gate = { Busy = false, LastRequest = 0 }
     ENV.__XynxRequestGate = gate
 end
 
-local MIN_REQUEST_INTERVAL = 1.5
-local MAX_ATTEMPTS = 5
-local REQUEST_TIMEOUT = 45
-
-local function encodeBase64(value)
-    local encoders = {
-        base64encode,
-        crypt and crypt.base64 and crypt.base64.encode,
-        syn and syn.crypt and syn.crypt.base64 and syn.crypt.base64.encode,
-    }
-
-    for _, encoder in ipairs(encoders) do
-        if type(encoder) == "function" then
-            local ok, encoded = pcall(encoder, value)
-            if ok and type(encoded) == "string" and #encoded > 0 then
-                return encoded
-            end
-        end
-    end
-
-    error("Xynx: no supported Base64 encoder found")
-end
+local MIN_REQUEST_INTERVAL = 2
+local MAX_ATTEMPTS = 4
+local REQUEST_TIMEOUT = 120
 
 local function getHeader(headers, wanted)
     if type(headers) ~= "table" then
@@ -72,7 +56,7 @@ local function releaseGate()
     gate.Busy = false
 end
 
-local function sendWithRetry(body)
+local function sendWithRetry(bytecode)
     acquireGate()
 
     local ok, result = pcall(function()
@@ -84,10 +68,10 @@ local function sendWithRetry(body)
                     Url = API_URL,
                     Method = "POST",
                     Headers = {
-                        ["Content-Type"] = "application/json",
+                        ["Content-Type"] = "application/octet-stream",
                         ["Accept"] = "application/json",
                     },
-                    Body = body,
+                    Body = bytecode,
                     Timeout = REQUEST_TIMEOUT,
                 })
             end)
@@ -112,9 +96,8 @@ local function sendWithRetry(body)
                         getHeader(response.Headers, "Retry-After")
                         or getHeader(response.Headers, "X-RateLimit-Reset-After")
                     )
-
                     local delay = retryAfter or math.min(2 ^ attempt, 30)
-                    delay = math.max(1, math.min(delay, 60))
+                    delay = math.max(2, math.min(delay, 90))
 
                     warn("[Xynx] API returned HTTP " .. tostring(status)
                         .. "; retry " .. tostring(attempt) .. "/" .. tostring(MAX_ATTEMPTS)
@@ -175,20 +158,7 @@ local function xynxDecompile(scriptInstance)
         error("Xynx: getscriptbytecode returned empty or invalid bytecode")
     end
 
-    local payload = {
-        script = encodeBase64(bytecode),
-        options = {
-            renamingType = "INFER",
-            upvalueComment = true,
-            upvalueCommentInline = false,
-            lineDefinedComment = true,
-            resolveUnicode = true,
-            parameterTypeAnnotations = true,
-        },
-    }
-
-    local jsonBody = HttpService:JSONEncode(payload)
-    local response = sendWithRetry(jsonBody)
+    local response = sendWithRetry(bytecode)
     local body = response.Body
 
     if type(body) ~= "string" or body == "" then
@@ -214,7 +184,6 @@ local function xynxDecompile(scriptInstance)
     return decoded.data
 end
 
--- Provider hooks exposed for SaveInstance integrations that support these names.
 ENV.decompile = xynxDecompile
 ENV.__SaveInstanceDecompiler = {
     Name = "Xynx Decompiler",
@@ -222,5 +191,5 @@ ENV.__SaveInstanceDecompiler = {
 }
 
 print("[Xynx] SaveInstance provider registered.")
-print("[Xynx] Requests are serialized with rate-limit retries enabled.")
-print("[Xynx] Recommended SaveInstance decompile concurrency: 1.")
+print("[Xynx] Raw bytecode transport enabled (no Base64).")
+print("[Xynx] Requests are serialized; recommended decompile concurrency: 1.")

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "description": "Fixtures are generated from these source files with official compiler binaries by tools/generate_benchmark_fixtures.py.",
+  "fixtures": [
+    {"id":"luau-basic-arithmetic","dialect":"luau","runtime":"luau","bytecode_version":null,"bytecode":"bytecode/luau-basic-arithmetic.luac","source":"source/luau-basic-arithmetic.luau","compiler":"luau-compile --binary","required_source_markers":["return"]},
+    {"id":"luau-closures-upvalues","dialect":"luau","runtime":"luau","bytecode_version":null,"bytecode":"bytecode/luau-closures-upvalues.luac","source":"source/luau-closures-upvalues.luau","compiler":"luau-compile --binary","required_source_markers":["function"]},
+    {"id":"luau-control-flow-loops","dialect":"luau","runtime":"luau","bytecode_version":null,"bytecode":"bytecode/luau-control-flow-loops.luac","source":"source/luau-control-flow-loops.luau","compiler":"luau-compile --binary","required_source_markers":["for"]},
+    {"id":"luau-tables-method-calls","dialect":"luau","runtime":"luau","bytecode_version":null,"bytecode":"bytecode/luau-tables-method-calls.luac","source":"source/luau-tables-method-calls.luau","compiler":"luau-compile --binary","required_source_markers":["."]},
+    {"id":"lua54-smoke","dialect":"lua54","runtime":"lua54","bytecode_version":null,"bytecode":"bytecode/lua54-smoke.luac","source":"source/lua54-smoke.lua","compiler":"luac5.4 -o","required_source_markers":["return"]},
+    {"id":"luajit21-smoke","dialect":"luajit21","runtime":"luajit21","bytecode_version":null,"bytecode":"bytecode/luajit21-smoke.luac","source":"source/luajit21-smoke.lua","compiler":"luajit -b","required_source_markers":["return"]}
+  ]
+}

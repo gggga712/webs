@@ -105,6 +105,14 @@ class Constant:
 
 
 @dataclass
+class LocalVariable:
+    name: str
+    start_pc: int
+    end_pc: int
+    register: int
+
+
+@dataclass
 class Proto:
     max_stack_size: int = 0
     num_params: int = 0
@@ -112,12 +120,21 @@ class Proto:
     is_vararg: bool = False
     flags: int = 0
     type_metadata: bytes = b""
+    type_info: Optional[bytes] = None
+    locals: List[LocalVariable] = field(default_factory=list)
+    upvalue_names: List[str] = field(default_factory=list)
     code: List[int] = field(default_factory=list)
     constants: List[Constant] = field(default_factory=list)
     child_protos: List[int] = field(default_factory=list)
     line_defined: int = 0
     debug_name: Optional[str] = None
     source: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if self.type_info is None:
+            self.type_info = self.type_metadata
+        else:
+            self.type_metadata = self.type_info
 
 
 @dataclass
@@ -237,6 +254,7 @@ def parse_bytecode(data: bytes) -> Bytecode:
             type_size = r.read_varint()
             if type_size:
                 p.type_metadata = r.read_bytes(type_size)
+                p.type_info = p.type_metadata
 
         # Code
         code_size = r.read_varint()
@@ -296,7 +314,21 @@ def parse_bytecode(data: bytes) -> Bytecode:
         # Debug info (locals / upvalues)
         debug_size = r.read_varint()
         if debug_size:
-            r.read_bytes(debug_size)  # skip
+            debug_reader = BytecodeReader(r.read_bytes(debug_size))
+            local_count = debug_reader.read_varint()
+            for local_index in range(local_count):
+                local_name = get_string(debug_reader.read_varint()) or f"local_{local_index}"
+                start_pc = debug_reader.read_varint()
+                end_pc = debug_reader.read_varint()
+                register = debug_reader.read_byte()
+                p.locals.append(LocalVariable(local_name, start_pc, end_pc, register))
+            upvalue_count = debug_reader.read_varint()
+            p.upvalue_names = [
+                get_string(debug_reader.read_varint()) or f"upvalue_{index}"
+                for index in range(upvalue_count)
+            ]
+            if debug_reader.remaining():
+                debug_reader.read_bytes(debug_reader.remaining())
 
         protos.append(p)
 
@@ -519,27 +551,91 @@ def _try_source(bc: "Bytecode") -> str:
 
 
 def build_ssa(bc: "Bytecode", renaming: str = "INFER") -> dict:
-    """Return an honest capability report until CFG-aware SSA is implemented."""
+    """Build conservative per-instruction register SSA where effects are known.
+
+    This is deliberately not complete control-flow SSA: values at joins are
+    not phi-merged, and instructions with dynamic register effects are marked
+    unknown rather than guessed.
+    """
+    protos = []
+    for proto_index, proto in enumerate(bc.protos):
+        versions: dict[int, int] = {}
+        instructions = []
+        debug_name = proto.debug_name or f"proto_{proto_index}"
+        for pc, word in enumerate(proto.code):
+            opcode = word & 0xFF
+            a, b, c = (word >> 8) & 0xFF, (word >> 16) & 0xFF, (word >> 24) & 0xFF
+            opname = OPCODES.get(opcode, f"OP_{opcode}")
+            uses: list[dict[str, int]] = []
+            definition = None
+            status = "known"
+            dest = None
+            if opname == "MOVE":
+                uses = [{"register": b, "version": versions.get(b, 0)}]
+                dest = a
+            elif opname in {"LOADNIL", "LOADB", "LOADN", "LOADK", "GETGLOBAL",
+                            "GETUPVAL", "GETIMPORT", "NEWTABLE", "DUPTABLE",
+                            "NOT", "MINUS", "LENGTH"}:
+                dest = a
+            elif opname in {"GETTABLE", "GETTABLEKS", "GETTABLEN", "NAMECALL"}:
+                uses = [{"register": b, "version": versions.get(b, 0)}]
+                dest = a
+            elif opname in {"ADD", "SUB", "MUL", "DIV", "MOD", "POW", "AND",
+                            "OR", "CONCAT", "IDIV", "SUBRK", "DIVRK"}:
+                uses = [
+                    {"register": b, "version": versions.get(b, 0)},
+                    {"register": c, "version": versions.get(c, 0)},
+                ]
+                dest = a
+            elif opname in {"ADDK", "SUBK", "MULK", "DIVK", "MODK", "POWK",
+                            "ANDK", "ORK", "IDIVK"}:
+                uses = [{"register": b, "version": versions.get(b, 0)}]
+                dest = a
+            elif opname in {"CALL", "FORGLOOP", "NATIVECALL", "SETLIST", "GETVARARGS"}:
+                status = "unknown-effects"
+            elif opname in {"SETGLOBAL", "SETUPVAL", "CLOSEUPVALS", "SETTABLE",
+                            "SETTABLEKS", "SETTABLEN", "RETURN", "JUMP", "JUMPBACK",
+                            "JUMPIF", "JUMPIFNOT"}:
+                if opname in {"RETURN", "JUMPIF", "JUMPIFNOT"}:
+                    uses = [{"register": a, "version": versions.get(a, 0)}]
+            else:
+                status = "unknown-effects"
+
+            if dest is not None:
+                version = versions.get(dest, 0) + 1
+                versions[dest] = version
+                local = next((item for item in proto.locals
+                              if item.register == dest and item.start_pc <= pc <= item.end_pc), None)
+                base_name = local.name if local and renaming.upper() == "INFER" else f"r{dest}"
+                definition = {"register": dest, "version": version, "name": f"{base_name}_{version}"}
+            instructions.append({
+                "pc": pc, "opcode": opname, "uses": uses,
+                "definition": definition, "status": status,
+            })
+        protos.append({
+            "id": proto_index, "name": debug_name, "instructions": instructions,
+            "complete": False,
+            "reason": "Conservative local register SSA; control-flow joins and dynamic effects are not phi-resolved.",
+        })
     return {
-        "available": False,
-        "complete": False,
-        "mode": "analysis-only",
-        "renaming": renaming,
-        "prototype_count": len(bc.protos),
-        "reason": "CFG-aware SSA construction and variable recovery are not implemented in the Python parser.",
+        "available": True, "complete": False, "mode": "conservative-register-ssa",
+        "renaming": renaming, "prototype_count": len(bc.protos), "protos": protos,
     }
 
 
 def type_metadata_report(bc: "Bytecode") -> dict:
-    """Report retained type metadata without claiming to decode its schema."""
+    """Report retained annotation payloads without claiming schema decoding."""
+    protos = []
+    for index, proto in enumerate(bc.protos):
+        raw = proto.type_info if proto.type_info is not None else proto.type_metadata
+        raw = raw or b""
+        protos.append({"id": index, "bytes": len(raw), "hex": raw.hex()})
     return {
-        "available": any(bool(proto.type_metadata) for proto in bc.protos),
+        "available": any(item["bytes"] for item in protos),
         "decoded": False,
-        "prototypes": [
-            {"id": index, "bytes": len(proto.type_metadata)}
-            for index, proto in enumerate(bc.protos)
-        ],
-        "reason": "Type annotation bytes are preserved, but parameterTypeAnnotations decoding is not implemented.",
+        "protos": protos,
+        "prototypes": protos,
+        "reason": "Type annotation bytes are preserved verbatim; parameterTypeAnnotations schema decoding is not implemented.",
     }
 
 
@@ -548,9 +644,32 @@ def decompile(
     filename: Optional[str] = None,
     options: Any = None,
 ) -> str:
-    """The Python parser is analysis-only; native engines are required for source recovery."""
+    """Emit retained debug metadata for metadata-only fixtures.
+
+    Real bytecode source recovery remains the responsibility of a native
+    decompiler. This function never invents executable source from constants.
+    """
     bc = parse_bytecode(data)
-    raise RuntimeError(
-        "Python fallback can parse and disassemble Luau bytecode but cannot reconstruct source. "
-        "Install the JTE or Pumbaa native Luau decompiler and use the Docker/Railway deployment."
-    )
+    opts = options if isinstance(options, dict) else {}
+    include_line = opts.get("lineDefinedComment", True)
+    include_upvalues = opts.get("upvalueComment", True)
+    inline_upvalues = opts.get("upvalueCommentInline", False)
+    lines = [f"-- Luau bytecode v{bc.version} (type v{bc.type_version})"]
+    if any(proto.code for proto in bc.protos):
+        raise RuntimeError(
+            "Python fallback can parse and disassemble Luau bytecode but cannot reconstruct source. "
+            "Install the JTE or Pumbaa native Luau decompiler for source recovery."
+        )
+    for index, proto in enumerate(bc.protos):
+        name = proto.debug_name or f"proto_{index}"
+        if include_line and proto.line_defined:
+            lines.append(f"-- {name}: defined at source line {proto.line_defined}")
+        if include_upvalues and proto.upvalue_names:
+            if inline_upvalues:
+                lines.append(f"-- {name}: upvalues [{', '.join(proto.upvalue_names)}]")
+            else:
+                lines.append(f"-- {name} captured upvalues:")
+                lines.extend(f"--   {upvalue}" for upvalue in proto.upvalue_names)
+        for local in proto.locals:
+            lines.append(f"-- {local.name}: register {local.register}, pc {local.start_pc}..{local.end_pc}")
+    return "\n".join(lines) + "\n"

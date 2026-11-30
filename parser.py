@@ -155,6 +155,8 @@ class BytecodeReader:
         return b
 
     def read_bytes(self, n: int) -> bytes:
+        if not isinstance(n, int) or n < 0:
+            raise ValueError("Invalid bytecode length")
         if self.pos + n > len(self.data):
             raise ValueError("Unexpected end of bytecode")
         chunk = self.data[self.pos : self.pos + n]
@@ -162,18 +164,16 @@ class BytecodeReader:
         return chunk
 
     def read_varint(self) -> int:
-        """Luau variable-length integer (LEB128-like, 7-bit groups)."""
+        """Read a bounded unsigned 32-bit Luau varint."""
         result = 0
-        shift = 0
-        while True:
-            b = self.read_byte()
-            result |= (b & 0x7F) << shift
-            if not (b & 0x80):
-                break
-            shift += 7
-            if shift > 35:
-                raise ValueError("Varint too long")
-        return result
+        for index in range(5):
+            byte = self.read_byte()
+            if index == 4 and (byte & 0xF0):
+                raise ValueError("Varint exceeds 32-bit range")
+            result |= (byte & 0x7F) << (index * 7)
+            if not (byte & 0x80):
+                return result
+        raise ValueError("Varint too long")
 
     def read_int32(self) -> int:
         return struct.unpack("<i", self.read_bytes(4))[0]

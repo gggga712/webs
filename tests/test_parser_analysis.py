@@ -50,3 +50,23 @@ def test_type_metadata_is_preserved_and_reported_as_opaque():
     report = parser.type_metadata_report(parser.Bytecode(6, 3, [], [proto], 0))
     assert report["protos"][0]["hex"] == "010203"
     assert report["decoded"] is False
+
+
+def test_varint_rejects_more_than_five_bytes():
+    reader = parser.BytecodeReader(bytes([0x80, 0x80, 0x80, 0x80, 0x80, 0x00]))
+    try:
+        reader.read_varint()
+    except ValueError as exc:
+        assert "Varint" in str(exc)
+    else:
+        raise AssertionError("overflowing varint was accepted")
+
+
+def test_read_bytes_rejects_negative_length():
+    reader = parser.BytecodeReader(b"abc")
+    try:
+        reader.read_bytes(-1)
+    except ValueError as exc:
+        assert "length" in str(exc)
+    else:
+        raise AssertionError("negative length was accepted")

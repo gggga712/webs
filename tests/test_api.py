@@ -123,7 +123,7 @@ def test_auto_detect_standard_lua_routes_to_jte(monkeypatch):
         captured["data"] = data
         return "-- standard Lua output"
     monkeypatch.setattr(main, "decompile_standard_lua", fake_decompile)
-    bytecode = b"\x1bLua\x54mock-bytecode"
+    bytecode = bytes([27]) + b"Lua" + bytes([0x54]) + b"mock-bytecode"
     encoded = base64.b64encode(bytecode).decode("ascii")
     response = client.post("/api/decompile", json={"script": encoded, "dialect": "auto"})
     assert response.status_code == 200
@@ -196,3 +196,30 @@ def test_api_decompile_queue_limit_includes_retry_after(monkeypatch):
         assert response.json() == {"error": "Too many queued requests for your IP"}
     finally:
         main._api_queue_counts.pop(ip, None)
+
+
+def test_xapi_decompile_alias_uses_same_json_contract():
+    response = client.post("/xapi/decompile", json={"script": encoded_sample()})
+    assert response.status_code == 200
+    assert isinstance(response.json()["data"], str)
+    assert response.json()["queuePosition"] == 0
+
+
+def test_cfg_rejects_non_luau_bytecode_with_client_error():
+    bytecode = b"\\x1bLua\\x54mock-bytecode"
+    encoded = base64.b64encode(bytecode).decode("ascii")
+    response = client.post("/api/cfg", json={"script": encoded})
+    assert response.status_code == 422
+    assert "only" in response.json()["detail"]
+
+
+def test_non_api_decompile_engine_failure_uses_gateway_status(monkeypatch):
+    from engines.luau_backends import EngineExecutionError
+
+    def fail(*args, **kwargs):
+        raise EngineExecutionError("private native stderr")
+
+    monkeypatch.setattr(main, "hybrid_luau_decompile", fail)
+    response = client.post("/decompile", json={"script": encoded_sample()})
+    assert response.status_code == 502
+    assert "private native stderr" not in response.text

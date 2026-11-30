@@ -18,6 +18,12 @@
       }
     },
     {
+      "source": "/xapi/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/decompile",
       "destination": {
         "service": "backend"

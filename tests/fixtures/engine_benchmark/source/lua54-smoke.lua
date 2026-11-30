@@ -1,4 +1,4 @@
 local function combine(a, b)
     return a + b, a * b
 end
-return combine(6, 7)
+print(combine(6, 7))

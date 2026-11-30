@@ -1,39 +1,49 @@
+import pytest
+
 from engines import luau_backends
+from engines.luau_backends import EngineExecutionError, EngineUnavailableError
 
 
-def test_python_fallback_is_always_available(monkeypatch):
-    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "python")
-    monkeypatch.setattr(luau_backends, "python_decompile", lambda data, filename=None, options=None: "--!strict\nprint('ok')")
-    assert luau_backends.decompile_luau(b"bytecode", filename="test.luau") == "--!strict\nprint('ok')"
-
-
-def test_engine_status_marks_python_fallback(monkeypatch):
+def test_engine_status_marks_python_as_analysis_only(monkeypatch):
     monkeypatch.setenv("XYNX_JTE_DECOMPILER_BIN", "/missing/jte")
     monkeypatch.setenv("XYNX_PUMBAA_DECOMPILER_BIN", "/missing/pumbaa")
     status = luau_backends.engine_status()
     assert status["python"]["available"] is True
-    assert status["xgladius_luauDec"]["available"] is False
+    assert status["python"]["source_recovery"] is False
+    assert status["primary"] == "none"
 
 
-def test_falls_back_when_primary_native_engine_fails(monkeypatch):
-    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa,python")
+def test_default_luau_engine_order_prefers_v14_capable_jte(monkeypatch):
+    monkeypatch.delenv("XYNX_LUAU_ENGINE_ORDER", raising=False)
+    assert luau_backends._engine_order() == ["jte", "pumbaa"]
+
+
+def test_falls_back_to_pumbaa_when_jte_fails(monkeypatch):
+    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
     monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
-    monkeypatch.setattr(luau_backends, "_run_jte", lambda binary, data: (_ for _ in ()).throw(RuntimeError("bad bytecode")))
+    monkeypatch.setattr(
+        luau_backends,
+        "_run_jte",
+        lambda binary, data: (_ for _ in ()).throw(RuntimeError("bad bytecode")),
+    )
     monkeypatch.setattr(luau_backends, "_run_pumbaa", lambda binary, data: "print('from pumbaa')")
-    monkeypatch.setattr(luau_backends, "python_decompile", lambda *args, **kwargs: "python fallback")
     assert luau_backends.decompile_luau(b"bytecode") == "print('from pumbaa')"
 
 
-def test_falls_back_to_python_when_native_engines_are_missing(monkeypatch):
-    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa,python")
+def test_no_native_engine_returns_actionable_503_error(monkeypatch):
+    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
     monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: None)
-    monkeypatch.setattr(luau_backends, "python_decompile", lambda *args, **kwargs: "python fallback")
-    assert luau_backends.decompile_luau(b"bytecode") == "python fallback"
+    monkeypatch.setattr(
+        luau_backends,
+        "python_decompile",
+        lambda *args, **kwargs: pytest.fail("analysis parser must never be used as source recovery"),
+        raising=False,
+    )
+    with pytest.raises(EngineUnavailableError, match="Dockerfile.http"):
+        luau_backends.decompile_luau(b"bytecode")
+
 
 def test_native_failure_banner_is_not_returned_as_luau_source():
-    import pytest
-    from engines.luau_backends import EngineExecutionError
-
     with pytest.raises(EngineExecutionError, match="reported a decompilation failure"):
         luau_backends._reject_failure_text(
             "--[[ Failed to decompile. Reason:\nDecompiler timed out\n]]",
@@ -41,8 +51,8 @@ def test_native_failure_banner_is_not_returned_as_luau_source():
         )
 
 
-def test_luau_native_failure_banner_falls_through_to_next_engine(monkeypatch):
-    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "pumbaa,jte,python")
+def test_native_failure_banner_falls_through_to_next_engine(monkeypatch):
+    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "pumbaa,jte")
     monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
     monkeypatch.setattr(
         luau_backends,
@@ -53,8 +63,6 @@ def test_luau_native_failure_banner_falls_through_to_next_engine(monkeypatch):
         ),
     )
     monkeypatch.setattr(luau_backends, "_run_jte", lambda binary, data: "local result = 42")
-    monkeypatch.setattr(luau_backends, "python_decompile", lambda *args, **kwargs: "python fallback")
-
     assert luau_backends.decompile_luau(b"bytecode") == "local result = 42"
 
 
@@ -67,6 +75,18 @@ def test_engine_timeout_is_configurable_and_bounded(monkeypatch):
     assert luau_backends._engine_timeout() == 120
 
 
-def test_default_luau_engine_order_prefers_native_decompiler(monkeypatch):
-    monkeypatch.delenv("XYNX_LUAU_ENGINE_ORDER", raising=False)
-    assert luau_backends._engine_order() == ["pumbaa", "jte", "python"]
+def test_all_native_engines_failing_returns_execution_error(monkeypatch):
+    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
+    monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
+    monkeypatch.setattr(
+        luau_backends,
+        "_run_jte",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("JTE failed")),
+    )
+    monkeypatch.setattr(
+        luau_backends,
+        "_run_pumbaa",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("Pumbaa failed")),
+    )
+    with pytest.raises(EngineExecutionError, match="All installed Luau decompilers failed"):
+        luau_backends.decompile_luau(b"bytecode")

@@ -181,7 +181,7 @@ async def api_http_exception_handler(request: Request, exc: HTTPException):
 async def unexpected_error_handler(request: Request, exc: Exception):
     request_id = uuid.uuid4().hex[:12]
     logger.exception("Unhandled request failure request_id=%s path=%s", request_id, request.url.path)
-    if request.url.path == "/api/decompile":
+    if request.url.path in {"/api/decompile", "/xapi/decompile"}:
         return JSONResponse(
             {"error": f"Internal server error (reference {request_id})"},
             status_code=500,

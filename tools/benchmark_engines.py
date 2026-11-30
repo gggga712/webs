@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Run identical bytecode fixtures against Xynx native decompiler engines."""
+from __future__ import annotations
+import argparse, hashlib, json, os, shutil, subprocess, tempfile, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MANIFEST = ROOT / "tests/fixtures/engine_benchmark/manifest.json"
+
+def resolve_binary(env_name: str, default: str) -> str | None:
+    value = os.environ.get(env_name, "").strip() or default
+    if os.path.sep in value:
+        path = Path(value)
+        return str(path.resolve()) if path.is_file() and os.access(path, os.X_OK) else None
+    return shutil.which(value)
+
+def run_engine(engine: str, binary: str, bytecode: bytes, timeout: int) -> tuple[str, float, str]:
+    with tempfile.TemporaryDirectory(prefix=f"xynx-bench-{engine}-") as temp:
+        input_path = Path(temp) / "fixture.luac"
+        input_path.write_bytes(bytecode)
+        if engine == "jte":
+            output_path = Path(temp) / "output.luau"
+            command = [binary, str(input_path), str(output_path), "--decompile"]
+        elif engine == "pumbaa":
+            output_path = None
+            command = [binary, str(input_path)]
+        else:
+            raise ValueError(f"unsupported engine: {engine}")
+        started = time.perf_counter()
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, timeout=timeout, check=False)
+        elapsed = time.perf_counter() - started
+        stderr = result.stderr.decode("utf-8", "replace")[-4000:]
+        if result.returncode:
+            raise RuntimeError(f"exit={result.returncode}; stderr={stderr}")
+        raw = output_path.read_bytes() if output_path and output_path.is_file() else result.stdout
+        if not raw:
+            raise RuntimeError("engine returned empty source or did not create output")
+        if len(raw) > 16 * 1024 * 1024:
+            raise RuntimeError("engine output exceeds 16 MiB")
+        source = raw.decode("utf-8-sig")
+        if any(marker in source.lower() for marker in
+               ("failed to decompile. reason:", "decompiler timed out", "decompilation timed out")):
+            raise RuntimeError("engine emitted a failure banner instead of source")
+        return source, elapsed, stderr
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--output", type=Path, default=Path("engine-benchmark-report.json"))
+    parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--engines", default="jte,pumbaa")
+    args = parser.parse_args()
+    if not 1 <= args.timeout <= 600:
+        parser.error("--timeout must be between 1 and 600 seconds")
+    manifest_path = args.manifest.resolve()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("schema_version") != 1 or not isinstance(manifest.get("fixtures"), list):
+        raise ValueError("unsupported or invalid benchmark manifest")
+    fixture_root = manifest_path.parent
+    engines = [name.strip().lower() for name in args.engines.split(",") if name.strip()]
+    binaries = {"jte": resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler"),
+                "pumbaa": resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler")}
+    report = {"schema_version": 1, "generated_at_unix": int(time.time()),
+              "manifest": str(manifest_path), "summary": {}, "results": []}
+    for fixture in manifest["fixtures"]:
+        rel = Path(fixture["bytecode"])
+        path = (fixture_root / rel).resolve()
+        if fixture_root not in path.parents:
+            raise ValueError(f"fixture path escapes manifest directory: {rel}")
+        row = {"id": fixture["id"], "dialect": fixture["dialect"],
+               "bytecode_version": fixture.get("bytecode_version"), "path": str(rel),
+               "sha256": None, "results": {}}
+        if not path.is_file():
+            row["status"] = "missing_fixture"
+            report["results"].append(row)
+            continue
+        bytecode = path.read_bytes()
+        row["sha256"] = hashlib.sha256(bytecode).hexdigest()
+        for engine in engines:
+            binary = binaries.get(engine)
+            if not binary:
+                row["results"][engine] = {"status": "unavailable"}
+                continue
+            if fixture["dialect"] != "luau" and engine != "jte":
+                row["results"][engine] = {"status": "unsupported_engine"}
+                continue
+            try:
+                source, elapsed, stderr = run_engine(engine, binary, bytecode, args.timeout)
+                missing = [m for m in fixture.get("required_source_markers", []) if m not in source]
+                row["results"][engine] = {"status": "ok" if not missing else "marker_mismatch",
+                    "duration_seconds": round(elapsed, 6),
+                    "source_bytes": len(source.encode("utf-8")),
+                    "required_markers_missing": missing, "source": source,
+                    "stderr": stderr}
+            except subprocess.TimeoutExpired:
+                row["results"][engine] = {"status": "timeout", "timeout_seconds": args.timeout}
+            except Exception as exc:
+                row["results"][engine] = {"status": "error",
+                    "error": f"{type(exc).__name__}: {exc}"}
+        report["results"].append(row)
+    for engine in engines:
+        statuses = [r["results"].get(engine, {}).get("status", "not_run") for r in report["results"]]
+        report["summary"][engine] = {key: statuses.count(key) for key in
+            ("ok", "marker_mismatch", "timeout", "error", "unavailable", "unsupported_engine")}
+        report["summary"][engine]["missing_fixture"] = sum(
+            r.get("status") == "missing_fixture" for r in report["results"])
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(json.dumps(report["summary"], indent=2))
+    print(f"Report written to: {args.output.resolve()}")
+    return 2 if not report["results"] or all(r.get("status") == "missing_fixture" for r in report["results"]) else 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())

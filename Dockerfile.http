@@ -1,7 +1,7 @@
-# Build both native Rust engines from pinned upstream revisions.
+# Build native decompiler engines and the ReleaseLuau C++17 obfuscator.
 FROM rust:1-bookworm AS engines
 RUN apt-get update && apt-get install -y --no-install-recommends git cmake build-essential pkg-config \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/
 
 WORKDIR /build/jte
 RUN git clone https://github.com/jte/lua-decompiler.git . \
@@ -13,7 +13,12 @@ RUN git clone https://github.com/PumbaaDev/luau-decompiler.git . \
     && git checkout ee07098c31e11601a9ca434bc12932a4ded65f7b \
     && cargo build --release -p luau-cli --bin luau-decompiler
 
-# Small Python API runtime with the native executables copied in.
+WORKDIR /build/releaseluau
+COPY engines/releaseluau/main.cpp ./main.cpp
+RUN c++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -pedantic main.cpp -o /build/releaseluau-bin \
+    && /build/releaseluau-bin --version
+
+# Small Python API runtime with all native executables bundled.
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -28,6 +33,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=engines /build/jte/target/release/cli /usr/local/bin/xynx-jte-decompiler
 COPY --from=engines /build/pumbaa/target/release/luau-decompiler /usr/local/bin/luau-decompiler
-RUN chmod 0755 /usr/local/bin/xynx-jte-decompiler /usr/local/bin/luau-decompiler
+COPY --from=engines /build/releaseluau-bin /app/engines/bin/releaseluau
+RUN chmod 0755 /usr/local/bin/xynx-jte-decompiler /usr/local/bin/luau-decompiler /app/engines/bin/releaseluau \
+    && /app/engines/bin/releaseluau --version
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]

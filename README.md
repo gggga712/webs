@@ -94,7 +94,6 @@ Opcode availability and encoding vary by Luau bytecode version. Recognition in t
 | `/languages` | GET | Supported dialects |
 | `/api/engines` | GET | Engine availability |
 | `/decompile` | POST | Main decompile endpoint |
-| `/v1/decompile` | POST | Base64 JSON `{"script":"..."}`; returns plain-text source |
 | `/api/decompile` | POST | Queued JSON decompile |
 | `/luau/decompile` | POST | Luau decompile |
 | `/lua/decompile` | POST | Standard Lua / LuaJIT decompile |

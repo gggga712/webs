@@ -421,21 +421,31 @@ async def root(request: Request):
 @app.get("/health")
 async def health():
     engines = await _render_engine_status()
-    luau_ok = bool(engines.get("python_luau_parser") or engines.get("luau_backends", {}).get("python", {}).get("available"))
-    overall_ok = luau_ok
+    backends = engines.get("luau_backends", {})
+    # The Python parser is analysis-only: it cannot recover source and must
+    # never make the production decompiler report healthy by itself.
+    native_luau_ok = any(
+        bool(backends.get(name, {}).get("available"))
+        for name in ("jte", "pumbaa")
+    )
+    lua_family_ok = bool(backends.get("lua_family", {}).get("available"))
     payload = {
-        "ok": overall_ok,
+        "ok": native_luau_ok,
         "service": "Xynx Decompiler 7v",
         "version": VERSION,
         "runtime": "vercel-functions" if os.getenv("VERCEL") else "python-asgi",
-        "status": "up" if overall_ok else "degraded",
+        "status": "up" if native_luau_ok else "degraded",
         "engines": engines,
-        "features": {"luau": luau_ok, "lua_family": bool(engines.get("luau_backends", {}).get("lua_family", {}).get("available"))},
+        "features": {
+            "luau": native_luau_ok,
+            "lua_family": lua_family_ok,
+            "analysis": bool(engines.get("python_luau_parser")),
+        },
         "maxBytes": MAX_BYTES,
         "upload": "user-supplied bytecode only",
-        "note": "Roblox Luau and standard Lua/LuaJIT bytecode are supported when the matching engine is installed.",
+        "note": "Native JTE or Pumbaa is required for Luau source recovery; the Python parser is analysis-only.",
     }
-    return JSONResponse(payload, status_code=200 if overall_ok else 502)
+    return JSONResponse(payload, status_code=200 if native_luau_ok else 503)
 
 
 @app.get("/languages")

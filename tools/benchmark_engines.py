@@ -33,7 +33,12 @@ def run_engine(engine: str, binary: str, bytecode: bytes, timeout: int) -> tuple
         stderr = result.stderr.decode("utf-8", "replace")[-4000:]
         if result.returncode:
             raise RuntimeError(f"exit={result.returncode}; stderr={stderr}")
-        raw = output_path.read_bytes() if output_path and output_path.is_file() else result.stdout
+        if output_path is not None:
+            if not output_path.is_file():
+                raise RuntimeError(f"JTE did not create its output file; stderr={stderr}")
+            raw = output_path.read_bytes()
+        else:
+            raw = result.stdout
         if not raw:
             raise RuntimeError("engine returned empty source or did not create output")
         if len(raw) > 16 * 1024 * 1024:

@@ -1,0 +1,49 @@
+name: Vercel native container
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile.vercel"
+      - "vercel.json"
+      - "backend/**"
+      - "engines/**"
+      - "requirements.txt"
+      - ".github/workflows/vercel-native-container.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the exact Vercel container image
+        run: docker build -f Dockerfile.vercel -t xynx-vercel-native:ci .
+      - name: Start container
+        run: |
+          docker run -d --rm --name xynx-native -p 8080:80 \
+            -e RATE_LIMIT_PER_MIN=0 xynx-vercel-native:ci
+      - name: Wait for health endpoint and verify native engines
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/health >/tmp/health.json; then
+              break
+            fi
+            sleep 2
+          done
+          cat /tmp/health.json
+          curl --fail --silent http://127.0.0.1:8080/api/engines >/tmp/engines.json
+          cat /tmp/engines.json
+          python - <<'PY'
+          import json
+          data = json.load(open("/tmp/engines.json", encoding="utf-8"))
+          assert data["luau_backends"]["jte"]["available"] is True, data
+          assert data["luau_backends"]["pumbaa"]["available"] is True, data
+          assert data["release_luau"]["available"] is True, data
+          PY
+      - name: Stop container
+        if: always()
+        run: docker logs xynx-native || true; docker stop xynx-native || true

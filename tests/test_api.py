@@ -14,11 +14,28 @@ def encoded_sample():
     return base64.b64encode(SAMPLE.read_bytes()).decode("ascii")
 
 
-def test_health_reports_bundled_luau_parser():
+def test_health_does_not_treat_analysis_parser_as_native_decompiler(monkeypatch):
+    from engines import luau_backends
+
+    monkeypatch.setattr(
+        luau_backends,
+        "engine_status",
+        lambda: {
+            "order": ["jte", "pumbaa"],
+            "primary": "none",
+            "jte": {"available": False},
+            "pumbaa": {"available": False},
+            "python": {"available": True, "fallback": "analysis-only", "source_recovery": False},
+            "lua_family": {"available": False},
+        },
+    )
     response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json()["ok"] is True
-    assert response.json()["features"]["luau"] is True
+    assert response.status_code == 503
+    payload = response.json()
+    assert payload["ok"] is False
+    assert payload["status"] == "degraded"
+    assert payload["features"]["luau"] is False
+    assert payload["features"]["analysis"] is True
 
 
 def test_selected_api_decompile_contract(monkeypatch):

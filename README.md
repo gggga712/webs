@@ -29,7 +29,7 @@ See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for pinned upstream revis
 - `POST /api/disassemble`, `/api/cfg`, `/api/ssa` — Luau bytecode analysis
 - `POST /api/clean` — offline Luau source cleanup
 - `POST /api/compile` — compile Luau source when `luau-compile` is installed
-- `POST /api/obfuscate` — ReleaseLuau randomized VM obfuscation when configured
+- `POST /api/obfuscate` — Xynx Obfuscator Release: ReleaseLuau randomized VM obfuscation when configured
 
 Supported dialect values: `auto`, `luau`, `lua51`, `lua52`, `lua53`, `lua54`, `lua55`, `luajit`.
 
@@ -51,3 +51,7 @@ Auto mode recognises standard Lua bytecode by the `\x1bLua` signature and versio
 Bytecode does not retain every detail of the original source. Names, comments, formatting and some type details may be missing. Reconstruction quality depends on bytecode version, debug metadata, compiler settings and engine implementation. Test the Docker image with representative samples before production use.
 
 Xynx processes bytecode supplied by the user. It does not connect to Roblox clients or retrieve private/server-only scripts. Use only files you own or are authorised to inspect.
+
+## Xynx Obfuscator — Release
+
+The Release workbench accepts Luau source, provides a sample, and submits builds with `Ctrl+Enter` or the **Obfuscate** button. Each configured engine run receives fresh random entropy and returns a `.luau` output with Copy and Download actions. VM obfuscation is not unbreakable: do not embed secrets, and test output before shipping. The actual ReleaseLuau VM engine must be installed and configured with `RELEASE_LUAU_COMMAND`; the UI reports unavailable status until then.

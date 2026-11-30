@@ -1,37 +1,43 @@
 import subprocess
-
+from pathlib import Path
 import pytest
-
 from engines import release_luau
 
-
-def test_release_luau_requires_configured_vm(monkeypatch):
+def test_release_luau_missing_native_binary_is_explicit(monkeypatch):
     monkeypatch.delenv("RELEASE_LUAU_COMMAND", raising=False)
+    monkeypatch.setattr(release_luau, "_binary_path", lambda: None)
     assert release_luau.release_luau_status()["available"] is False
-    with pytest.raises(release_luau.ReleaseLuauUnavailable, match="not installed"):
+    with pytest.raises(release_luau.ReleaseLuauUnavailable, match="C\+\+17"):
         release_luau.obfuscate_luau_source("print('hello')")
-
 
 def test_release_luau_uses_fresh_entropy_and_returns_output(monkeypatch):
     monkeypatch.setenv("RELEASE_LUAU_COMMAND", "fake-vm --input {input} --output {output} --seed {seed}")
     seeds = []
-
     def fake_run(argv, **kwargs):
-        seed = argv[argv.index("--seed") + 1]
-        seeds.append(seed)
-        output_path = argv[argv.index("--output") + 1]
-        with open(output_path, "w", encoding="utf-8") as stream:
-            stream.write("-- randomized VM output\\nreturn 123")
+        seeds.append(argv[argv.index("--seed") + 1])
+        Path(argv[argv.index("--output") + 1]).write_text("-- randomized VM output\nreturn 123", encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, b"", b"")
-
     monkeypatch.setattr(release_luau.subprocess, "run", fake_run)
     first, first_id = release_luau.obfuscate_luau_source("print('hello')")
     second, second_id = release_luau.obfuscate_luau_source("print('hello')")
-    assert first == second
-    assert first.startswith("-- randomized VM")
-    assert first_id != second_id
-    assert seeds[0] != seeds[1]
+    assert first == second and first.startswith("-- randomized VM")
+    assert first_id != second_id and seeds[0] != seeds[1]
 
+def test_release_luau_native_vm_compiles_supported_luau():
+    if not release_luau.release_luau_status()["available"]:
+        pytest.skip("native C++ binary is not built in this test environment")
+    output, build_id = release_luau.obfuscate_luau_source("local n = 6 * 7\nprint(n)\nreturn n")
+    assert "ReleaseLuau VM v1" in output
+    assert "local C=" in output and "local B=" in output and "local O=" in output
+    assert len(build_id) == 16
+    second, second_id = release_luau.obfuscate_luau_source("local n = 6 * 7\nprint(n)\nreturn n")
+    assert second != output and second_id != build_id
+
+def test_release_luau_rejects_unsupported_luau_syntax():
+    if not release_luau.release_luau_status()["available"]:
+        pytest.skip("native C++ binary is not built in this test environment")
+    with pytest.raises(release_luau.ReleaseLuauError, match="unsupported|expected|return"):
+        release_luau.obfuscate_luau_source("if true then print('x') end")
 
 def test_release_luau_rejects_oversized_source():
     with pytest.raises(release_luau.ReleaseLuauError, match="1 MB"):

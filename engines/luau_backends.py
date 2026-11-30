@@ -78,6 +78,11 @@ def _run_jte(binary: str, bytecode: bytes, output_suffix: str = ".luau") -> str:
         )
         if result.returncode != 0 or not output_path.is_file():
             detail = result.stderr.decode("utf-8", "replace")[-1200:]
+            stdout = result.stdout.decode("utf-8", "replace")[-1200:]
+            if not detail:
+                detail = stdout
+            if result.returncode == 0 and not output_path.is_file():
+                detail = (detail + " JTE did not create its output file.").strip()
             raise EngineExecutionError(f"JTE backend exited {result.returncode}: {detail}")
         return _read_source(output_path)
 
@@ -173,7 +178,10 @@ def decompile_luau(
         try:
             source = runner(binary, bytecode)
             return _reject_failure_text(source, engine)
-        except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
+        except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError, ValueError) as exc:
+            # Native parsers may expose malformed/truncated bytecode as ValueError.
+            # Treat it as an engine failure and try the next backend instead of
+            # leaking it as an API-level 422 client-input rejection.
             failures.append(f"{engine}: {type(exc).__name__}: {exc}")
 
     if failures:
@@ -207,7 +215,7 @@ def decompile_standard_lua(
         )
     try:
         return _run_jte(binary, bytecode, output_suffix=".lua")
-    except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
+    except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError, ValueError) as exc:
         if isinstance(exc, subprocess.TimeoutExpired):
             raise
         raise EngineExecutionError(

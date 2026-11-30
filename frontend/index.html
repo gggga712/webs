@@ -231,6 +231,7 @@
   <a class="logo" href="#/">XYNX<small>Decompiler 7v</small></a>
   <nav aria-label="Primary">
     <a href="#/" id="nav-dash">Dashboard</a>
+    <a href="#/release-luau" id="nav-release">ReleaseLuau</a>
     <a href="#/api" id="nav-api">Endpoints</a>
   </nav>
   <div class="ver">7V</div>
@@ -344,6 +345,32 @@
       </div>
     </section>
   </div>
+
+
+    <div class="section-title" id="release-luau"><h2>RBX Obfuscator // ReleaseLuau</h2><span></span></div>
+    <section class="tool">
+      <div class="stack">
+        <div class="panel">
+          <div class="panel-head"><span class="label">ReleaseLuau // Source input</span><span class="status" id="release-status">Checking engine…</span></div>
+          <div class="panel-body">
+            <p class="hint" style="text-align:left">Compile Luau source into a per-build randomized VM. Every request receives fresh entropy and a unique build ID.</p>
+            <label class="label" for="release-source">Luau source</label>
+            <textarea id="release-source" spellcheck="false" placeholder="-- Paste your Luau source here&#10;local Players = game:GetService(&quot;Players&quot;)"></textarea>
+            <button class="primary" id="release-build">ReleaseLuau // Obfuscate</button>
+            <p class="hint" id="release-build-info">Requires the ReleaseLuau VM engine to be configured by the server.</p>
+          </div>
+        </div>
+      </div>
+      <div class="panel out">
+        <div class="panel-head"><span class="label">Obfuscated output</span><div class="tools">
+          <button id="release-copy" disabled>Copy</button>
+          <button id="release-save" disabled>Download .luau</button>
+        </div></div>
+        <div class="panel-body">
+          <textarea id="release-output" readonly spellcheck="false" placeholder="Your randomized VM output will appear here."></textarea>
+        </div>
+      </div>
+    </section>
 
   <!-- ENDPOINTS / API REFERENCE -->
   <div id="view-api" class="docs" hidden>
@@ -495,12 +522,14 @@
   /* ---------- routing ---------- */
   function route() {
     const api = location.hash.startsWith("#/api");
+    const release = location.hash.startsWith("#/release-luau");
     $("view-dash").hidden = api;
     $("view-api").hidden = !api;
-    $("fab").hidden = api;
-    const on = api ? $("nav-api") : $("nav-dash"), off = api ? $("nav-dash") : $("nav-api");
-    on.setAttribute("aria-current", "page"); off.removeAttribute("aria-current");
-    if (api) window.scrollTo(0, 0);
+    $("fab").hidden = api || release;
+    ["nav-dash", "nav-api", "nav-release"].forEach(id => $(id).removeAttribute("aria-current"));
+    $(api ? "nav-api" : release ? "nav-release" : "nav-dash").setAttribute("aria-current", "page");
+    if (api || release) window.scrollTo(0, 0);
+    if (release) $("release-luau").scrollIntoView({block:"start"});
   }
   window.addEventListener("hashchange", route);
   route();
@@ -721,6 +750,69 @@
     disassembleBtn.disabled = true;
   });
   setInputMode("file");
+
+
+  /* ---------- ReleaseLuau obfuscator ---------- */
+  const releaseSource = $("release-source"), releaseOutput = $("release-output");
+  const releaseBuild = $("release-build"), releaseCopy = $("release-copy"), releaseSave = $("release-save");
+  let releaseFilename = "obfuscated.luau";
+  async function refreshReleaseStatus() {
+    try {
+      const response = await fetch(apiUrl("/api/engines"));
+      const payload = await response.json();
+      const status = payload.release_luau || {};
+      $("release-status").textContent = status.available ? "Engine online" : "Engine not configured";
+      $("release-status").className = "status " + (status.available ? "ok" : "err");
+      $("release-build-info").textContent = status.available
+        ? "Ready. Each build uses fresh server-generated entropy."
+        : (status.error || "Set RELEASE_LUAU_COMMAND on the backend to enable VM obfuscation.");
+    } catch (_) {
+      $("release-status").textContent = "Engine status unavailable";
+      $("release-status").className = "status err";
+    }
+  }
+  refreshReleaseStatus();
+  releaseBuild.addEventListener("click", async () => {
+    if (!releaseSource.value.trim()) {
+      $("release-build-info").textContent = "Paste Luau source before building.";
+      return;
+    }
+    releaseBuild.disabled = true;
+    releaseBuild.textContent = "Building…";
+    $("release-build-info").textContent = "Compiling and diversifying the VM…";
+    try {
+      const response = await fetch(apiUrl("/api/obfuscate"), {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || payload.error || "ReleaseLuau build failed");
+      if (typeof payload.data !== "string" || !payload.data.trim()) throw new Error("Engine returned empty output");
+      releaseOutput.value = payload.data;
+      releaseFilename = payload.filename || "obfuscated.luau";
+      releaseCopy.disabled = releaseSave.disabled = false;
+      $("release-build-info").textContent = "Build " + payload.buildId + " complete · " + payload.data.split(/\r?\n/).length + " lines";
+      $("release-status").textContent = "Build successful";
+      $("release-status").className = "status ok";
+    } catch (error) {
+      $("release-build-info").textContent = error.message;
+      $("release-status").textContent = "Build failed";
+      $("release-status").className = "status err";
+    } finally {
+      releaseBuild.disabled = false;
+      releaseBuild.textContent = "ReleaseLuau // Obfuscate";
+    }
+  });
+  releaseCopy.addEventListener("click", () => copyText(releaseOutput.value, ok => {
+    $("release-build-info").textContent = ok ? "Copied to clipboard." : "Copy failed; select output manually.";
+  }));
+  releaseSave.addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([releaseOutput.value], {type:"text/plain;charset=utf-8"}));
+    const a = Object.assign(document.createElement("a"), {href:url, download:releaseFilename});
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
 
   /* ---------- cursor ring (eased) ---------- */
   const ring = $("ring");

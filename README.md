@@ -53,7 +53,7 @@ Luau engine order can be configured with:
 XYNX_LUAU_ENGINE_ORDER=jte,pumbaa,python
 ```
 
-The standard Lua / LuaJIT paths require the JTE native executable. See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for upstream revisions and licenses.
+The standard Lua / LuaJIT paths require the JTE native executable. See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for upstream revisions and licenses, and [docs/engine-research/LUAU_ENGINE_RESEARCH.md](./docs/engine-research/LUAU_ENGINE_RESEARCH.md) for the comparison and roadmap.
 
 ## CFG and SSA analysis
 
@@ -94,6 +94,7 @@ Opcode availability and encoding vary by Luau bytecode version. Recognition in t
 | `/languages` | GET | Supported dialects |
 | `/api/engines` | GET | Engine availability |
 | `/decompile` | POST | Main decompile endpoint |
+| `/v1/decompile` | POST | Versioned Base64 JSON input, plain-text source output |
 | `/api/decompile` | POST | Queued JSON decompile |
 | `/luau/decompile` | POST | Luau decompile |
 | `/lua/decompile` | POST | Standard Lua / LuaJIT decompile |

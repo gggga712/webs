@@ -7,8 +7,7 @@
     "backend": {
       "root": ".",
       "entrypoint": "main:app",
-      "framework": "fastapi",
-      "buildCommand": "bash scripts/build_releaseluau.sh"
+      "framework": "fastapi"
     }
   },
   "rewrites": [

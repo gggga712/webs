@@ -125,7 +125,7 @@ def engine_status() -> dict[str, Any]:
         "primary": primary,
         "jte": {"available": bool(jte), "binary": Path(jte).name if jte else None},
         "pumbaa": {"available": bool(pumbaa), "binary": Path(pumbaa).name if pumbaa else None},
-        "python": {"available": True, "fallback": True},
+        "python": {"available": True, "fallback": "analysis-only", "source_recovery": False},
         "lua_family": {"available": bool(jte), "engine": "jte", "supports": ["Lua 5.1", "Lua 5.2", "Lua 5.3", "Lua 5.4", "Lua 5.5", "LuaJIT 2.0", "LuaJIT 2.1"]},
         "xgladius_luauDec": {
             "available": False,

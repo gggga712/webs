@@ -121,6 +121,10 @@ curl -X POST https://xynxdecompile.vercel.app/decompile \
   }'
 ```
 
+## SaveInstance integration
+
+See [SaveInstance + Xynx V1](./docs/SAVEINSTANCE_V1.md) and [`integrations/saveinstance_xynx_v1.luau`](./integrations/saveinstance_xynx_v1.luau) for the executor-side integration. It Base64-encodes script bytecode and sends the `script` JSON field to the V1 endpoint, which returns plain-text source. SaveInstance saving and decompilation are separate operations; the helper does not hook USSI internals.
+
 ## Deployment
 
 ### Vercel

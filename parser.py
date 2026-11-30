@@ -430,7 +430,14 @@ def build_cfg(bc: "Bytecode") -> dict:
                 target = block["end"] + 1 + displacement
                 for target_block in blocks:
                     if target_block["start"] <= target <= target_block["end"]:
-                        edges.append({"from": bi, "to": target_block["id"], "type": "jump"})
+                        conditional_ops = {
+                            "JUMPIF", "JUMPIFNOT", "JUMPIFEQ", "JUMPIFLE",
+                            "JUMPIFLT", "JUMPIFNOTEQ", "JUMPIFNOTLE",
+                            "JUMPIFNOTLT", "JUMPXEQKNIL", "JUMPXEQKB",
+                            "JUMPXEQKN", "JUMPXEQKS",
+                        }
+                        edge_type = "branch" if op_name in conditional_ops else "jump"
+                        edges.append({"from": bi, "to": target_block["id"], "type": edge_type})
                         break
             if bi + 1 < len(blocks):
                 edges.append({"from": bi, "to": bi + 1, "type": "fallthrough"})

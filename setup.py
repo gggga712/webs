@@ -14,4 +14,4 @@ class BuildWithReleaseLuau(build_py):
             dst.chmod(0o755)
         except (OSError, subprocess.SubprocessError) as exc:
             print("WARNING: ReleaseLuau native engine build skipped:", exc)
-setup(name="xynx-release-luau", version="1.0.0", packages=find_packages(), cmdclass={"build_py": BuildWithReleaseLuau}, include_package_data=True)
+setup(name="xynx-release-luau", version="1.0.0", packages=find_packages(), cmdclass={"build_py": BuildWithReleaseLuau}, include_package_data=True, package_data={"engines": ["bin/releaseluau"]})

@@ -170,7 +170,7 @@ async def _api_decompile_queued(
 async def api_http_exception_handler(request: Request, exc: HTTPException):
     # Keep the selected /api/decompile contract stable for clients:
     # success -> {data, queuePosition}; failure -> {error}.
-    if request.url.path == "/api/decompile":
+    if request.url.path in {"/api/decompile", "/xapi/decompile"}:
         detail = exc.detail
         message = detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)
         return JSONResponse({"error": message}, status_code=exc.status_code, headers=exc.headers)
@@ -210,7 +210,7 @@ async def security_and_rate_limit(request: Request, call_next):
             _rate_hits[client_ip] = (count, reset)
         if count > RATE_LIMIT_PER_MIN:
             retry = max(1, int(reset - now))
-            payload = {"error": "Rate limit exceeded; retry shortly."} if request.url.path == "/api/decompile" else {"ok": False, "error": "Rate limit exceeded; retry shortly."}
+            payload = {"error": "Rate limit exceeded; retry shortly."} if request.url.path in {"/api/decompile", "/xapi/decompile"} else {"ok": False, "error": "Rate limit exceeded; retry shortly."}
             response = JSONResponse(payload, status_code=429, headers={"Retry-After": str(retry)})
     if response is None:
         response = await call_next(request)
@@ -430,7 +430,7 @@ async def languages():
             {"method": "GET", "route": "/health", "body": "none", "response": "Site and engine status JSON"},
             {"method": "GET", "route": "/languages", "body": "none", "response": "Language and endpoint catalog JSON"},
             {"method": "POST", "route": "/decompile", "body": 'JSON {"script", "dialect"?, "options"?} or Base64 body', "response": "Plain text; JSON {data} when options supplied"},
-            {"method": "POST", "route": "/api/decompile", "body": 'JSON {"script":"<base64>","options"?}', "response": "JSON {data, queuePosition} with legacy ok/output aliases"},
+            {"method": "POST", "route": "/api/decompile, /xapi/decompile", "body": 'JSON {"script":"<base64>","options"?}', "response": "JSON {data, queuePosition} with legacy ok/output aliases"},
             {"method": "POST", "route": "/v1/decompile, /v4/decompile, /bytefall/decompile", "body": "Same as /decompile", "response": "Plain text"},
             {"method": "POST", "route": "/luau/decompile", "body": "Base64 or JSON; Luau only", "response": "Plain text .luau"},
             {"method": "POST", "route": "/lua/decompile", "body": "Base64 or JSON; Lua 5.x / LuaJIT bytecode", "response": "Plain text .lua"},
@@ -470,13 +470,25 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
     if dialect == "luau":
         try:
             source = hybrid_luau_decompile(data, filename=filename, options=options)
-        except Exception as exc:
-            raise HTTPException(status_code=422, detail=f"Luau decompilation failed: {exc}")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {exc}")
+        except EngineUnavailableError:
+            raise HTTPException(status_code=503, detail="The required decompiler engine is not installed on this server")
+        except (asyncio.TimeoutError, subprocess.TimeoutExpired):
+            raise HTTPException(status_code=504, detail="Decompilation timed out; try a smaller bytecode file")
+        except EngineExecutionError:
+            raise HTTPException(status_code=502, detail="The decompiler engine could not process this bytecode")
     else:
         try:
             source = decompile_standard_lua(data, filename=filename, options=options)
-        except Exception as exc:
-            raise HTTPException(status_code=422, detail=f"Lua/LuaJIT decompilation failed: {exc}")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {exc}")
+        except EngineUnavailableError:
+            raise HTTPException(status_code=503, detail="The required decompiler engine is not installed on this server")
+        except (asyncio.TimeoutError, subprocess.TimeoutExpired):
+            raise HTTPException(status_code=504, detail="Decompilation timed out; try a smaller bytecode file")
+        except EngineExecutionError:
+            raise HTTPException(status_code=502, detail="The decompiler engine could not process this bytecode")
     if output == "dual" and is_json and (options_present or "application/json" in (request.headers.get("accept") or "").lower()):
         return JSONResponse({"data": source, "meta": {"version": VERSION, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "filename": filename}})
     return PlainTextResponse(source, media_type="text/plain; charset=utf-8")
@@ -511,6 +523,7 @@ async def decompile_konstant(request: Request):
 
 
 @app.post("/api/decompile")
+@app.post("/xapi/decompile")
 async def api_decompile(request: Request):
     return await _decompile_route(request, "api")
 
@@ -539,6 +552,7 @@ async def api_cfg(request: Request):
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"CFG generation failed: {exc}")
         return JSONResponse({"ok": True, "cfg": cfg, "engine": "xynx-python-luau"})
+    raise HTTPException(status_code=422, detail="CFG generation currently supports Luau bytecode only")
 
 
 @app.post("/api/ssa")

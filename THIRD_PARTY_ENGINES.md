@@ -14,7 +14,7 @@ JTE and PumbaaDev source is fetched at pinned revisions during the `Dockerfile.h
 
 ## Engine selection
 
-`XYNX_LUAU_ENGINE_ORDER=pumbaa,jte,python` controls Roblox Luau preference. Python is always appended last for structural parsing and disassembly only; it is not a source decompiler. Standard Lua and LuaJIT use JTE directly.
+`XYNX_LUAU_ENGINE_ORDER=jte,pumbaa` controls Roblox Luau preference. The default order is JTE first, then PumbaaDev; Python is not a source-recovery fallback. Python is always appended last for structural parsing and disassembly only; it is not a source decompiler. Standard Lua and LuaJIT use JTE directly.
 
 - `XYNX_JTE_DECOMPILER_BIN` — optional path to the JTE CLI (default executable name `xynx-jte-decompiler`).
 - `XYNX_PUMBAA_DECOMPILER_BIN` — optional path to Pumbaa CLI (default executable name `luau-decompiler`).

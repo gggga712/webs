@@ -206,7 +206,7 @@ def test_xapi_decompile_alias_uses_same_json_contract():
 
 
 def test_cfg_rejects_non_luau_bytecode_with_client_error():
-    bytecode = b"\\x1bLua\\x54mock-bytecode"
+    bytecode = bytes([0x1B]) + b"Lua" + bytes([0x54]) + b"mock-bytecode"
     encoded = base64.b64encode(bytecode).decode("ascii")
     response = client.post("/api/cfg", json={"script": encoded})
     assert response.status_code == 422

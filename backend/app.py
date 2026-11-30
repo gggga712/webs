@@ -138,15 +138,13 @@ async def _api_decompile_queued(
                 raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {exc}")
             except EngineUnavailableError as exc:
                 logger.warning("Decompiler unavailable: %s", exc)
-                if dialect == "luau" and str(exc).startswith("No native Luau source decompiler is installed."):
+                if dialect == "luau":
+                    # Validate the payload independently, but never disguise
+                    # disassembly as recovered source when the native engine is absent.
                     try:
-                        parsed = parse_bytecode(data)
+                        parse_bytecode(data)
                     except ValueError as parse_exc:
                         raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {parse_exc}")
-                    # Explicitly return disassembly, never fabricated source, so
-                    # API clients still receive useful output on parser-only hosts.
-                    source = "-- SOURCE RECOVERY UNAVAILABLE: DISASSEMBLY ONLY\\n" + disassemble(parsed, filename=filename)
-                    return JSONResponse({"data": source, "queuePosition": depth})
                 raise HTTPException(status_code=503, detail="The required decompiler engine is not installed on this server")
             except (asyncio.TimeoutError, subprocess.TimeoutExpired) as exc:
                 logger.warning("Decompiler timed out: %s", type(exc).__name__)
@@ -503,13 +501,11 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
     if dialect == "luau":
         # Plain Luau source text is not bytecode. Give callers the right tool
         # instead of passing source through the bytecode engine and reporting 503.
-        if forced_dialect == "luau":
-            prefix = data.lstrip()[:64]
-            if prefix.startswith((b"local ", b"return ", b"function ", b"print(", b"game:", b"--")):
-                raise HTTPException(
-                    status_code=422,
-                    detail="Received Luau source text, not compiled bytecode. Compile it with ReleaseLuau before decompiling.",
-                )
+        if forced_dialect == "luau" and (not data or data[0] > 14):
+            raise HTTPException(
+                status_code=422,
+                detail="Received Luau source text or an invalid header, not compiled bytecode. Compile it with ReleaseLuau before decompiling.",
+            )
         try:
             source = hybrid_luau_decompile(data, filename=filename, options=options)
         except ValueError as exc:

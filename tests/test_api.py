@@ -21,7 +21,8 @@ def test_health_reports_bundled_luau_parser():
     assert response.json()["features"]["luau"] is True
 
 
-def test_selected_api_decompile_contract():
+def test_selected_api_decompile_contract(monkeypatch):
+    monkeypatch.setattr(main, "hybrid_luau_decompile", lambda *args, **kwargs: "-- Luau bytecode test source")
     response = client.post(
         "/api/decompile",
         json={"script": encoded_sample(), "options": {"renamingType": "INFER"}},
@@ -198,7 +199,8 @@ def test_api_decompile_queue_limit_includes_retry_after(monkeypatch):
         main._api_queue_counts.pop(ip, None)
 
 
-def test_xapi_decompile_alias_uses_same_json_contract():
+def test_xapi_decompile_alias_uses_same_json_contract(monkeypatch):
+    monkeypatch.setattr(main, "hybrid_luau_decompile", lambda *args, **kwargs: "-- Luau bytecode test source")
     response = client.post("/xapi/decompile", json={"script": encoded_sample()})
     assert response.status_code == 200
     assert isinstance(response.json()["data"], str)

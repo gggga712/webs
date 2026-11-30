@@ -20,7 +20,7 @@ if type(gate) ~= "table" then
     ENV.__XynxRequestGate = gate
 end
 
-local MIN_REQUEST_INTERVAL = 2
+local MIN_REQUEST_INTERVAL = 2.2
 local MAX_ATTEMPTS = 4
 local REQUEST_TIMEOUT = 120
 

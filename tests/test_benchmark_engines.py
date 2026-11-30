@@ -95,7 +95,8 @@ def test_verify_semantics_passes_when_runtime_outputs_match(tmp_path, monkeypatc
 
 
 def test_verify_semantics_reports_mismatch(tmp_path, monkeypatch):
-    fixture_root = benchmark_engines.ROOT / "tests" / "fixtures" / "engine_benchmark"
+    monkeypatch.setattr(benchmark_engines, "ROOT", tmp_path)
+    fixture_root = tmp_path / "tests" / "fixtures" / "engine_benchmark"
     source = fixture_root / "source" / "luau-basic-arithmetic.luau"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_text("print(42)\\n", encoding="utf-8")

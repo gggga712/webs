@@ -53,7 +53,7 @@ def test_type_metadata_is_preserved_and_reported_as_opaque():
 
 
 def test_varint_rejects_more_than_five_bytes():
-    reader = parser.BytecodeReader(b"\\x80\\x80\\x80\\x80\\x80\\x00")
+    reader = parser.BytecodeReader(bytes([0x80, 0x80, 0x80, 0x80, 0x80, 0x00]))
     try:
         reader.read_varint()
     except ValueError as exc:

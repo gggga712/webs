@@ -1,52 +1,35 @@
-# Deploy Xynx Decompiler 7v on Vercel (Hobby / $0)
+# Deploy Xynx Decompiler 7v on Vercel
 
-## Before you deploy
+## Important: native decompiler requirement
 
-Vercel's Hobby plan is free within its monthly quotas and is intended for personal, non-commercial use. The Vercel Terms set a minimum account age of 16. If you are under 18, ask a parent or guardian to help with the account and deployment setup.
+The Vercel Python deployment does not build or bundle the native Rust Luau decompiler. The bundled Python parser is analysis-only: it can inspect/disassemble bytecode but cannot reconstruct Luau source. A Vercel deployment without a separately configured native engine will return HTTP 503 for source decompilation. It must not be treated as a working source decompiler merely because `/health` is healthy.
 
-This Vercel edition is optimized for Roblox Luau bytecode uploaded by the user. It is not a Roblox client, executor, or game-server extractor.
+For real Luau source recovery, deploy the repository's native hybrid service on Railway (or another Docker host) using `railway.json`, which builds `Dockerfile.http`. That image installs JTE and Pumbaa; JTE is tried first and documents Luau bytecode v3-v14 support. The API's native engine status is available at `GET /api/engines`.
 
-## Steps
+## Vercel deployment
 
-1. Download and extract `Xynx-Decompiler-7v-Vercel.zip`.
-2. Create a GitHub repository and upload the **contents** of the extracted folder to the repository root. `main.py`, `requirements.txt`, `vercel.json`, and `frontend/` must be at the top level.
-3. Open <https://vercel.com/new> and import that GitHub repository.
-4. Keep the project root as the Root Directory. Do not set a custom Build Command or Output Directory; Vercel detects the FastAPI app from root `main.py` and installs `requirements.txt`.
-5. Choose the Hobby plan and deploy.
-6. Open your deployment URL and check `/health`, `/languages`, and `/docs`.
+Vercel can still host the frontend and Python analysis/API endpoints, but it is not the recommended host for native Luau decompilation in this repository.
 
-## Vercel environment settings
+1. Import the repository into Vercel.
+2. Keep the project root as the Root Directory.
+3. Deploy the frontend and Python API.
+4. Check `/api/engines`. If JTE and Pumbaa are both unavailable, native source decompilation is unavailable on that deployment.
 
-No environment variables are required for the included Luau parser. Optional variables:
+Do not describe the Python parser as a full source decompiler, and do not rely on a healthy status endpoint as proof that native source recovery is installed.
 
-- `MAX_BYTECODE_BYTES=3145728` — 3 MiB maximum input.
-- `RATE_LIMIT_PER_MIN=30` — in-process per-IP request limit.
-- `ALLOWED_ORIGINS=*` — CORS origins; keep same-origin browser use where possible.
-- `WASM_URL=https://your-compatible-engine.example` — optional external engine for Lua 5.x/LuaJIT; not required for Roblox Luau.
-- `WASM_TOKEN=...` — optional bearer token for that external WASM engine.
-- `BETTERDECOMPILER_URL=https://your-cleaner.example` and `BETTERDECOMPILER_TOKEN=...` — optional remote cleaner.
+## Railway native deployment
 
-Never commit private tokens to GitHub. Add them only in Vercel Project → Settings → Environment Variables, then redeploy.
+1. Create a Railway service from this GitHub repository.
+2. Use the repository's `railway.json` configuration (Dockerfile builder, `Dockerfile.http`).
+3. Wait for the image build to finish. The build compiles the pinned JTE and Pumbaa Rust engines.
+4. Check `/health` and `/api/engines`; confirm `jte.available` is `true`.
+5. Send a known-good Luau bytecode v14 fixture to `POST /api/decompile` and verify the returned source.
 
-## Free-plan constraints to know
+The API accepts Base64 JSON bytecode for compatibility. Binary request-body support is also available on the documented raw-bytecode route; the response contract remains JSON/text according to the endpoint.
 
-- Vercel Hobby is $0 for personal, non-commercial projects within its monthly quotas. The current plan includes 2 GB memory and 1 vCPU per Function; Fluid Compute allows up to 300 seconds on Hobby. Usage caps still apply.
-- The default function request-body ceiling is 4.5 MB. This project caps bytecode at 3 MiB so Base64 JSON requests stay below that ceiling.
-- Vercel’s terms require account holders to be at least 16 years old. If you are under 18, ask a parent or guardian to help with account and deployment decisions.
-- The app is serverless: requests may run on different instances. Its in-memory rate limiter is therefore best-effort, not a global limit.
-- Uploads are processed in memory and are not stored permanently.
-- If a request is too large, Vercel may return `413 FUNCTION_PAYLOAD_TOO_LARGE` before the application runs.
+## Operational notes
 
-## Verify deployment
-
-- `GET /health` should return JSON with `ok: true` and `features.luau: true`.
-- `GET /languages` should list `auto` and `luau` when no external WASM service is configured.
-- Upload a Luau bytecode file you own or are authorized to inspect. Current best-effort decompilation is not guaranteed to recover exact original source.
-- `GET /docs` opens the FastAPI API documentation.
-## ReleaseLuau native VM build
-
-The repository package is listed in `requirements.txt`. During package installation, `setup.py` attempts to compile `engines/releaseluau/main.cpp` with a C++17 compiler and package the executable into the Python function. No `RELEASE_LUAU_COMMAND` environment variable is needed when that bundled binary is present. The optional variable can still override the executable with an argv template containing `{input}`, `{output}`, and `{seed}`.
-
-After deploying, open `/api/engines` and verify that `release_luau.available` is `true`. If it is false, the Vercel build did not provide a usable C++ toolchain or did not package the executable; the API intentionally returns HTTP 503 instead of falling back to a fake obfuscator. In that case, Vercel's Python function cannot run this native engine as deployed, and the build environment must be adjusted before enabling Release builds.
-
-ReleaseLuau VM v1 supports only the documented source subset in the README. It is not a complete Luau compiler; unsupported syntax is rejected. Validate generated scripts in Roblox Luau before production use.
+- Native decompilation is CPU- and memory-intensive. Configure `XYNX_ENGINE_TIMEOUT` only when the host's request limits allow it (default 120 seconds, maximum 300 seconds).
+- Redis-backed per-IP in-flight admission is available when `REDIS_URL` is configured; otherwise admission counters are process-local.
+- Never commit private tokens to GitHub. Add them only in the hosting provider's environment settings.
+- Decompiled output is lossy by nature: bytecode does not retain original comments, formatting, or necessarily original variable names. Verify important recovered scripts before relying on them.

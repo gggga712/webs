@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Optional full-featured API origin (Railway). Leave empty to use same-origin Vercel API. -->
 <meta name="xynx-api-base" content="">
-<title>Xynx Decompiler 7v — Luau / Lua / LuaJIT Decompiler</title>
+<title>Xynx Obfuscator — Release | Xynx Decompiler</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Michroma&family=Orbitron:wght@800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -228,10 +228,10 @@
 <body>
 
 <aside>
-  <a class="logo" href="#/">XYNX<small>Decompiler 7v</small></a>
+  <a class="logo" href="#/">XYNX<small>Decompiler + Obfuscator</small></a>
   <nav aria-label="Primary">
     <a href="#/" id="nav-dash">Dashboard</a>
-    <a href="#/release-luau" id="nav-release">ReleaseLuau</a>
+    <a href="#/release-luau" id="nav-release">Xynx Obfuscator</a>
     <a href="#/api" id="nav-api">Endpoints</a>
   </nav>
   <div class="ver">7V</div>
@@ -242,7 +242,7 @@
   <div id="view-dash">
     <section class="hero">
       <h1 class="wordmark">XYNX</h1>
-      <p class="tagline">Xynx Decompiler 7v // Roblox Luau + Lua 5.x + LuaJIT</p>
+      <p class="tagline">Xynx Decompiler + Xynx Obfuscator // Roblox Luau + Lua 5.x + LuaJIT</p>
       <div class="bar"></div>
       <a class="scroll-hint" href="#tool" id="scroll-hint">Scroll to decompile</a>
     </section>
@@ -347,16 +347,22 @@
   </div>
 
 
-    <div class="section-title" id="release-luau"><h2>RBX Obfuscator // ReleaseLuau</h2><span></span></div>
+    <div class="section-title" id="release-luau"><h2>Xynx Obfuscator</h2><span>RELEASE</span></div>
     <section class="tool">
       <div class="stack">
         <div class="panel">
-          <div class="panel-head"><span class="label">ReleaseLuau // Source input</span><span class="status" id="release-status">Checking engine…</span></div>
+          <div class="panel-head"><span class="label">Release</span><span class="status" id="release-status">Checking engine…</span></div>
           <div class="panel-body">
-            <p class="hint" style="text-align:left">Compile Luau source into a per-build randomized VM. Every request receives fresh entropy and a unique build ID.</p>
-            <label class="label" for="release-source">Luau source</label>
-            <textarea id="release-source" spellcheck="false" placeholder="-- Paste your Luau source here&#10;local Players = game:GetService(&quot;Players&quot;)"></textarea>
-            <button class="primary" id="release-build">ReleaseLuau // Obfuscate</button>
+            <p class="hint" style="text-align:left">Compile a Luau script into a per-build randomized VM.</p>
+            <p class="hint" style="text-align:left">Every run is a fresh build with a different VM layout, which makes the script much harder to read and devirtualize.</p>
+            <p class="hint" style="text-align:left"><strong>Luau</strong><br>What it does: it makes a script much harder to read and devirtualize by compiling it to a per-build randomized VM. It is not unbreakable, and the obfuscated script still contains the key it needs to run — so don't use it to hide secrets, and test the output before you ship it.</p>
+            <div class="row" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+              <label class="label" for="release-source">Luau source</label>
+              <button type="button" id="release-sample">Load sample</button>
+            </div>
+            <textarea id="release-source" spellcheck="false" placeholder="Paste your Luau source here…"></textarea>
+            <button class="primary" id="release-build">Obfuscate</button>
+            <p class="hint">or press <kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
             <p class="hint" id="release-build-info">Requires the ReleaseLuau VM engine to be configured by the server.</p>
           </div>
         </div>
@@ -772,6 +778,26 @@
     }
   }
   refreshReleaseStatus();
+  $("release-sample").addEventListener("click", () => {
+    releaseSource.value = `-- Xynx Obfuscator sample
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+local function greet(name)
+    return "Hello, " .. name
+end
+
+print(greet(player and player.Name or "Roblox"))
+`;
+    releaseSource.focus();
+    $("release-build-info").textContent = "Sample loaded. Review or edit it, then press Obfuscate.";
+  });
+  document.addEventListener("keydown", event => {
+    if (event.ctrlKey && event.key === "Enter" && location.hash.startsWith("#/release-luau")) {
+      event.preventDefault();
+      if (!releaseBuild.disabled) releaseBuild.click();
+    }
+  });
   releaseBuild.addEventListener("click", async () => {
     if (!releaseSource.value.trim()) {
       $("release-build-info").textContent = "Paste Luau source before building.";
@@ -801,7 +827,7 @@
       $("release-status").className = "status err";
     } finally {
       releaseBuild.disabled = false;
-      releaseBuild.textContent = "ReleaseLuau // Obfuscate";
+      releaseBuild.textContent = "Obfuscate";
     }
   });
   releaseCopy.addEventListener("click", () => copyText(releaseOutput.value, ok => {

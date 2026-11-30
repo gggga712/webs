@@ -10,4 +10,4 @@ local cursor = 0
 while cursor < 3 do
     cursor += 1
 end
-return total, cursor
+print(total, cursor)

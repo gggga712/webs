@@ -70,6 +70,7 @@ local function sendWithRetry(bytecode)
                     Headers = {
                         ["Content-Type"] = "application/octet-stream",
                         ["Accept"] = "application/json",
+                        ["X-Xynx-Bytecode-Length"] = tostring(#bytecode),
                     },
                     Body = bytecode,
                     Timeout = REQUEST_TIMEOUT,
@@ -177,11 +178,14 @@ local function xynxDecompile(scriptInstance)
         error("Xynx API: " .. decoded.error)
     end
 
-    if type(decoded.data) ~= "string" or decoded.data == "" then
-        error("Xynx: API response did not contain decompiled source")
+    -- Current /api/decompile returns "output"; older compatible hosts
+    -- return "data". Accept both response contracts.
+    local source = decoded.data or decoded.output
+    if type(source) ~= "string" or source == "" then
+        error("Xynx: API response did not contain decompiled source (expected data/output)")
     end
 
-    return decoded.data
+    return source
 end
 
 ENV.decompile = xynxDecompile

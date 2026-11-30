@@ -145,25 +145,26 @@ class BytecodeReader:
         return b
 
     def read_bytes(self, n: int) -> bytes:
-        if self.pos + n > len(self.data):
+        if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+            raise ValueError("Invalid byte length")
+        if n > self.remaining():
             raise ValueError("Unexpected end of bytecode")
         chunk = self.data[self.pos : self.pos + n]
         self.pos += n
         return chunk
 
     def read_varint(self) -> int:
-        """Luau variable-length integer (LEB128-like, 7-bit groups)."""
+        """Read an unsigned 32-bit Luau varint (at most five 7-bit groups)."""
         result = 0
-        shift = 0
-        while True:
+        for index in range(5):
             b = self.read_byte()
-            result |= (b & 0x7F) << shift
+            # The fifth group can contain only the low four bits of uint32.
+            if index == 4 and (b & 0xF0):
+                raise ValueError("Varint overflow")
+            result |= (b & 0x7F) << (index * 7)
             if not (b & 0x80):
-                break
-            shift += 7
-            if shift > 35:
-                raise ValueError("Varint too long")
-        return result
+                return result
+        raise ValueError("Varint too long")
 
     def read_int32(self) -> int:
         return struct.unpack("<i", self.read_bytes(4))[0]
@@ -273,8 +274,10 @@ def parse_bytecode(data: bytes) -> Bytecode:
                 w = r.read_double()
                 p.constants.append(Constant("vector", (x, y, z, w)))
             else:
-                # Unknown / future constant – try to skip safely
-                p.constants.append(Constant(f"unknown({kind})", None))
+                # Constant payloads are type-specific. Continuing without knowing
+                # their layout would desynchronize the reader and corrupt all
+                # following prototypes, so fail explicitly instead.
+                raise ValueError(f"Unsupported Luau constant type {kind} in prototype {_}")
 
         # Child protos
         child_count = r.read_varint()
@@ -298,6 +301,16 @@ def parse_bytecode(data: bytes) -> Bytecode:
         protos.append(p)
 
     main_proto = r.read_varint()
+    if not protos:
+        raise ValueError("Bytecode contains no prototypes")
+    if main_proto >= len(protos):
+        raise ValueError(f"Main prototype index {main_proto} is out of range")
+    for proto_index, proto in enumerate(protos):
+        for child_index in proto.child_protos:
+            if child_index >= len(protos):
+                raise ValueError(
+                    f"Child prototype index {child_index} in prototype {proto_index} is out of range"
+                )
 
     return Bytecode(
         version=version,

@@ -599,7 +599,7 @@
   }
   async function runEndpoint(disassemble = false) {
     if (busy) return;
-    if (!disassemble && inputMode !== "encoded" && !file) return;
+    if (!disassemble && inputMode === "file" && !file) return;
     busy = true; goBtn.disabled = disassembleBtn.disabled = copyBtn.disabled = saveBtn.disabled = true;
     setStatus(disassemble ? "Requesting disassembly" : "Decompiling", "busy");
     const t0 = performance.now();

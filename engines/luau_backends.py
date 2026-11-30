@@ -1,7 +1,7 @@
 """Hybrid Luau decompiler runner.
 
-Optional native engines are isolated behind a tiny subprocess adapter. The
-Python parser remains the always-available fallback (including on Vercel).
+Native engines perform source recovery. The Python parser is an analysis-only
+fallback for structural parsing and disassembly; it never fabricates source.
 """
 from __future__ import annotations
 

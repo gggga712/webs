@@ -195,6 +195,16 @@ def parse_bytecode(data: bytes) -> Bytecode:
         raise ValueError(f"Compiler error bytecode: {msg}")
 
     if version < 3 or version > 14:
+        # Readable Luau source is sometimes accidentally sent to this bytecode API.
+        # For example, "return ..." begins with ASCII 114, not a Luau bytecode header.
+        sample = data[:256].lstrip(bytes((0xEF, 0xBB, 0xBF, 0x00, 0x09, 0x0A, 0x0D, 0x20)))
+        try:
+            text_sample = sample.decode("utf-8")
+        except UnicodeDecodeError:
+            text_sample = ""
+        source_prefixes = ("--", "local ", "local\\t", "return ", "return\\t", "function ", "if ", "for ", "while ", "repeat", "do\\n")
+        if text_sample and (text_sample.startswith(source_prefixes) or (text_sample[0].isalpha() and any(token in text_sample[:160] for token in ("=", "(", ")", "game.", "script.", "print")))):
+            raise ValueError("Input looks like Luau source text, not compiled bytecode. Use RBX Obfuscator / ReleaseLuau with source code, or compile it before decompiling.")
         raise ValueError(f"Unsupported Luau bytecode version: {version}")
 
     type_version = 0

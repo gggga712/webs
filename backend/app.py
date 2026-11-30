@@ -138,7 +138,7 @@ async def _api_decompile_queued(
                 raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {exc}")
             except EngineUnavailableError as exc:
                 logger.warning("Decompiler unavailable: %s", exc)
-                if dialect == "luau":
+                if dialect == "luau" and str(exc).startswith("No native Luau source decompiler is installed."):
                     try:
                         parsed = parse_bytecode(data)
                     except ValueError as parse_exc:

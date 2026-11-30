@@ -62,7 +62,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[x.strip() for x in os.getenv("ALLOWED_ORIGINS", "*").split(",") if x.strip()],
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "Accept", "X-API-Key"],
+    allow_headers=["Content-Type", "Authorization", "Accept", "X-API-Key", "X-Xynx-Bytecode-Length"],
     max_age=600,
 )
 
@@ -317,7 +317,24 @@ async def _extract_input(request: Request, forced_dialect: str | None = None) ->
     ctype = (request.headers.get("content-type") or "").lower()
     payload: dict[str, Any] = {}
     is_json = False
-    if "application/json" in ctype or raw.lstrip().startswith(b"{"):
+    if "application/octet-stream" in ctype:
+        # Explicit binary mode: preserve every byte exactly. Do not run the
+        # Base64 heuristic here; valid bytecode can consist only of ASCII bytes.
+        if len(raw) > MAX_BYTES:
+            raise HTTPException(status_code=413, detail=f"Bytecode exceeds {MAX_BYTES} bytes")
+        expected_length = request.headers.get("x-xynx-bytecode-length")
+        if expected_length is not None:
+            try:
+                expected = int(expected_length)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Invalid X-Xynx-Bytecode-Length")
+            if expected < 0 or expected != len(raw):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Byte length mismatch: expected {expected}, received {len(raw)}",
+                )
+        data = raw
+    elif "application/json" in ctype or raw.lstrip().startswith(b"{"):
         is_json = True
         try:
             value = json.loads(raw.decode("utf-8"))
@@ -331,7 +348,7 @@ async def _extract_input(request: Request, forced_dialect: str | None = None) ->
             raise HTTPException(status_code=400, detail='Expected JSON {"script":"<base64>"}')
         data = _decode_b64(encoded)
     else:
-        # Plain-text bodies are Base64; binary bodies are passed through.
+        # Legacy plain-text bodies are Base64; other bodies are raw bytes.
         try:
             candidate = raw.decode("ascii")
         except UnicodeDecodeError:

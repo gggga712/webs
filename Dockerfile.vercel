@@ -1,4 +1,5 @@
 # Vercel container image for the native Xynx backend.
+# Deploy through the renamed xynx-decompile Vercel project slug.
 # Pinned upstream revisions match the native-engine regression workflow.
 FROM rust:1-bookworm AS native-build
 

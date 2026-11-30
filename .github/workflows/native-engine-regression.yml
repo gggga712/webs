@@ -30,7 +30,7 @@ jobs:
 
       - name: Build official Luau compiler and runtime
         run: |
-          git clone --depth 1 --branch 0.748 https://github.com/luau-lang/luau.git /tmp/luau
+          git clone --depth 1 https://github.com/luau-lang/luau.git /tmp/luau
           cmake -S /tmp/luau -B /tmp/luau/build -DCMAKE_BUILD_TYPE=Release
           cmake --build /tmp/luau/build --target Luau.Compile.CLI Luau.Repl.CLI --parallel 2
           echo "/tmp/luau/build" >> "$GITHUB_PATH"

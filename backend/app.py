@@ -138,6 +138,13 @@ async def _api_decompile_queued(
                 raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {exc}")
             except EngineUnavailableError as exc:
                 logger.warning("Decompiler unavailable: %s", exc)
+                if dialect == "luau":
+                    # Validate the payload independently, but never disguise
+                    # disassembly as recovered source when the native engine is absent.
+                    try:
+                        parse_bytecode(data)
+                    except ValueError as parse_exc:
+                        raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {parse_exc}")
                 raise HTTPException(status_code=503, detail="The required decompiler engine is not installed on this server")
             except (asyncio.TimeoutError, subprocess.TimeoutExpired) as exc:
                 logger.warning("Decompiler timed out: %s", type(exc).__name__)
@@ -492,6 +499,13 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
     if filename:
         options = {**options, "filename": filename}
     if dialect == "luau":
+        # Plain Luau source text is not bytecode. Give callers the right tool
+        # instead of passing source through the bytecode engine and reporting 503.
+        if forced_dialect == "luau" and (not data or data[0] > 14):
+            raise HTTPException(
+                status_code=422,
+                detail="Received Luau source text, not compiled bytecode (or an invalid bytecode header). Compile it with ReleaseLuau before decompiling.",
+            )
         try:
             source = hybrid_luau_decompile(data, filename=filename, options=options)
         except ValueError as exc:

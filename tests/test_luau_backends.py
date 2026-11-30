@@ -133,3 +133,20 @@ def test_standard_lua_value_error_is_reported_as_engine_failure(monkeypatch):
 
     with pytest.raises(EngineExecutionError, match="JTE could not decompile"):
         luau_backends.decompile_standard_lua(b"truncated-lua-bytecode")
+
+
+def test_jte_error_includes_stdout_when_stderr_is_empty(monkeypatch):
+    import subprocess
+    from pathlib import Path
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=b"Unsupported Luau bytecode version 15",
+            stderr=b"",
+        )
+
+    monkeypatch.setattr(luau_backends.subprocess, "run", fake_run)
+    with pytest.raises(EngineExecutionError, match="Unsupported Luau bytecode version 15"):
+        luau_backends._run_jte("/fake/jte", b"bytecode")

@@ -173,7 +173,10 @@ def decompile_luau(
         try:
             source = runner(binary, bytecode)
             return _reject_failure_text(source, engine)
-        except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
+        except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError, ValueError) as exc:
+            # Native parsers may expose malformed/truncated bytecode as ValueError.
+            # Treat it as an engine failure and try the next backend instead of
+            # leaking it as an API-level 422 client-input rejection.
             failures.append(f"{engine}: {type(exc).__name__}: {exc}")
 
     if failures:
@@ -207,7 +210,7 @@ def decompile_standard_lua(
         )
     try:
         return _run_jte(binary, bytecode, output_suffix=".lua")
-    except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError) as exc:
+    except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError, ValueError) as exc:
         if isinstance(exc, subprocess.TimeoutExpired):
             raise
         raise EngineExecutionError(

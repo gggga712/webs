@@ -6,4 +6,4 @@ local function makeCounter(start: number)
     end
 end
 local counter = makeCounter(10)
-return counter(2), counter(3)
+print(counter(2), counter(3))

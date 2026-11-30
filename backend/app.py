@@ -34,6 +34,7 @@ from engines.luau_backends import (
     engine_status as luau_engine_status,
 )
 from cleaner import offline_clean
+from engines.release_luau import ReleaseLuauUnavailable, ReleaseLuauError, obfuscate_luau_source, release_luau_status
 
 VERSION = "7.3.1"
 logger = logging.getLogger("xynx.api")
@@ -255,6 +256,12 @@ class CompileRequest(BaseModel):
     filename: str = Field(default="script.luau", max_length=128)
 
 
+class ObfuscateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str = Field(min_length=1, max_length=1_000_000)
+    filename: str = Field(default="script.luau", max_length=128)
+
+
 class BytecodeInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
     script: str | None = None
@@ -375,7 +382,7 @@ def _normalize_xynx_options(value: Any) -> dict[str, Any]:
 
 
 async def _render_engine_status() -> dict[str, Any]:
-    result: dict[str, Any] = {"python_luau_parser": True, "luau_backends": luau_engine_status()}
+    result: dict[str, Any] = {"python_luau_parser": True, "luau_backends": luau_engine_status(), "release_luau": release_luau_status()}
     return result
 
 
@@ -632,6 +639,32 @@ async def api_compile(request: Request):
             "sha256": hashlib.sha256(result.stdout).hexdigest(),
             "compiler": "Luau luau-compile",
         })
+
+
+
+@app.post("/api/obfuscate")
+async def api_obfuscate(request: Request):
+    raw = await _read_limited(request)
+    try:
+        payload = ObfuscateRequest.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
+    try:
+        output, build_id = await asyncio.to_thread(
+            obfuscate_luau_source, payload.source, filename=payload.filename
+        )
+    except ReleaseLuauUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ReleaseLuauError as exc:
+        logger.warning("ReleaseLuau obfuscation failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=422, detail=str(exc))
+    return JSONResponse({
+        "ok": True,
+        "data": output,
+        "filename": Path(payload.filename).stem + ".luau",
+        "buildId": build_id,
+        "engine": "ReleaseLuau",
+    })
 
 
 @app.post("/upload")

@@ -78,6 +78,11 @@ def _run_jte(binary: str, bytecode: bytes, output_suffix: str = ".luau") -> str:
         )
         if result.returncode != 0 or not output_path.is_file():
             detail = result.stderr.decode("utf-8", "replace")[-1200:]
+            stdout = result.stdout.decode("utf-8", "replace")[-1200:]
+            if not detail:
+                detail = stdout
+            if result.returncode == 0 and not output_path.is_file():
+                detail = (detail + " JTE did not create its output file.").strip()
             raise EngineExecutionError(f"JTE backend exited {result.returncode}: {detail}")
         return _read_source(output_path)
 

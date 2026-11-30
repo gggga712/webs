@@ -269,19 +269,31 @@
                 <option value="lua53">Lua 5.3 (.lua)</option>
                 <option value="lua54">Lua 5.4 (.lua)</option>
                 <option value="lua55">Lua 5.5 (.lua)</option>
-                <option value="luajit">LuaJIT 2.0 / 2.1 (.lua)</option>
+                <option value="luajit">LuaJIT 2.0 (.lua)</option>
+                <option value="luajit">LuaJIT 2.1 (.lua)</option>
+                <optgroup label="Source transpilers (not enabled on this server)">
+                  <option value="moonscript" disabled>MoonScript -&gt; Lua</option>
+                  <option value="teal" disabled>Teal -&gt; Lua</option>
+                  <option value="elua" disabled>eLua / embedded Lua</option>
+                </optgroup>
               </select>
             </div>
             <div class="field"><div class="label">Output format</div><div class="val" id="output-format">Auto detected (.lua / .luau)</div></div>
             <div class="mode-tabs" role="group" aria-label="Bytecode input mode">
               <button type="button" data-mode="file" aria-pressed="true">File</button>
               <button type="button" data-mode="encoded" aria-pressed="false">Hex / Base64</button>
+              <button type="button" data-mode="raw" aria-pressed="false">Raw</button>
             </div>
             <label class="drop" id="drop" tabindex="0">
               <input type="file" id="file">
               <b>Choose file or drop it anywhere</b>
-              <small>Compiled Lua / LuaJIT / Roblox Luau bytecode, max 3 MB</small>
+              <small>.luac / .lua / .luau / .bin / any file · max 4 MB</small>
             </label>
+            <div id="raw-wrap" hidden>
+              <label class="label" for="raw-input">Paste raw byte data</label>
+              <textarea id="raw-input" spellcheck="false" placeholder="Paste raw byte data here"></textarea>
+              <div class="hint">Raw text is encoded as UTF-8 bytes before upload.</div>
+            </div>
             <div id="encoded-wrap" hidden>
               <div class="field">
                 <label class="label" for="encoded-format">Input encoding</label>
@@ -319,7 +331,7 @@
             <span class="status" id="status" role="status" aria-live="polite">Waiting for upload</span>
             <button id="wrap" aria-pressed="false">Wrap</button>
             <button id="copy" disabled>Copy</button>
-            <button id="save" disabled>Save source</button>
+            <button id="save" disabled>Save .lua</button>
           </div>
         </div>
         <div class="stats">
@@ -411,13 +423,14 @@
   const apiUrl = (path) => API_BASE ? API_BASE + (path.startsWith("/") ? path : "/" + path) : path;
   const API_URL = apiUrl("/decompile");
   const API_SHOWN = API_BASE || (location.protocol.startsWith("http") ? location.origin : "") ;
-  const MAX_BYTES = 3 * 1024 * 1024;
+  const MAX_BYTES = 4 * 1024 * 1024;
   const $ = (id) => document.getElementById(id);
 
   const drop = $("drop"), fileInput = $("file"), fileName = $("file-name");
   const goBtn = $("go"), disassembleBtn = $("disassemble"), copyBtn = $("copy"), saveBtn = $("save"), wrapBtn = $("wrap");
   const statusEl = $("status"), codeEl = $("code"), recentEl = $("recent");
   const encodedWrap = $("encoded-wrap"), encodedInput = $("encoded-input"), encodedFormat = $("encoded-format");
+  const rawWrap = $("raw-wrap"), rawInput = $("raw-input");
   const renamingSelect = $("renaming");
   let file = null, outputText = "", outputExt = ".luau", busy = false, inputMode = "file";
   const history = [];
@@ -461,19 +474,20 @@
   function setInputMode(mode) {
     inputMode = mode;
     document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
-    const encoded = mode === "encoded";
-    drop.hidden = encoded;
+    const encoded = mode === "encoded", raw = mode === "raw";
+    drop.hidden = encoded || raw;
     encodedWrap.hidden = !encoded;
-    if (encoded) fileName.textContent = encodedInput.value.trim() ? "Pasted bytecode" : "None";
+    rawWrap.hidden = !raw;
+    if (encoded) fileName.textContent = encodedInput.value.trim() ? "Pasted encoded bytecode" : "None";
+    else if (raw) fileName.textContent = rawInput.value ? "Pasted raw data" : "None";
     else if (file) fileName.textContent = `${file.name} (${fmtBytes(file.size)})`;
-    goBtn.disabled = encoded ? !encodedInput.value.trim() : !file;
+    const hasInput = encoded ? !!encodedInput.value.trim() : raw ? !!rawInput.value : !!file;
+    goBtn.disabled = !hasInput;
     disassembleBtn.disabled = goBtn.disabled || !["luau", "auto"].includes($("dialect-select").value);
   }
   document.querySelectorAll("[data-mode]").forEach((button) => button.addEventListener("click", () => setInputMode(button.dataset.mode)));
-  encodedInput.addEventListener("input", () => {
-    fileName.textContent = encodedInput.value.trim() ? "Pasted bytecode" : "None";
-    goBtn.disabled = !encodedInput.value.trim(); disassembleBtn.disabled = goBtn.disabled;
-  });
+  encodedInput.addEventListener("input", () => setInputMode("encoded"));
+  rawInput.addEventListener("input", () => setInputMode("raw"));
 
   /* ---------- routing ---------- */
   function route() {
@@ -514,7 +528,7 @@
     codeEl.innerHTML = "<table>" + text.split(/\r?\n/).map((l, n) =>
       `<tr><td class="ln">${n + 1}</td><td>${highlight(l)}</td></tr>`).join("") + "</table>";
   }
-  render('-- Xynx Decompiler 7v\n-- choose a bytecode file or paste Base64 / hex, then click "Decompile".\n');
+  render('-- kynx\n-- upload a .luac file and click "Decompile".\n');
 
   function showStats(inBytes, lines, ms) {
     $("st-in").textContent = inBytes == null ? "—" : fmtBytes(inBytes);
@@ -538,7 +552,7 @@
   /* ---------- file selection ---------- */
   function pick(f) {
     if (!f) return;
-    if (f.size > MAX_BYTES) { file = null; fileName.textContent = "None"; goBtn.disabled = disassembleBtn.disabled = true; setStatus("File exceeds 3 MB", "err"); return; }
+    if (f.size > MAX_BYTES) { file = null; fileName.textContent = "None"; goBtn.disabled = disassembleBtn.disabled = true; setStatus("File exceeds 4 MB", "err"); return; }
     file = f; setInputMode("file"); fileName.textContent = `${f.name} (${fmtBytes(f.size)})`;
     goBtn.disabled = disassembleBtn.disabled = false; setStatus("Ready", "ok");
   }
@@ -579,6 +593,7 @@
   }
   async function selectedBytes() {
     if (inputMode === "encoded") return encodedBytes(encodedInput.value);
+    if (inputMode === "raw") return new TextEncoder().encode(rawInput.value);
     if (!file) throw new Error("Choose a bytecode file first.");
     return new Uint8Array(await file.arrayBuffer());
   }
@@ -591,7 +606,7 @@
     try {
       const bytes = await selectedBytes();
       if (!bytes.length) throw new Error("Empty bytecode input.");
-      if (bytes.length > MAX_BYTES) throw new Error("Input exceeds the 3 MB limit.");
+      if (bytes.length > MAX_BYTES) throw new Error("Input exceeds the 4 MB limit.");
       const dialect = $("dialect-select").value;
       const isStandardLua = dialect === "auto"
         ? (bytes[0] === 0x1b && bytes[1] === 0x4c && (bytes[2] === 0x75 || bytes[2] === 0x4a))
@@ -658,8 +673,9 @@
       setStatus(err instanceof TypeError ? "Request blocked. Check the API origin and CORS settings." : err.message, "err");
     } finally {
       busy = false;
-      goBtn.disabled = inputMode === "encoded" ? !encodedInput.value.trim() : !file;
-      disassembleBtn.disabled = goBtn.disabled;
+      const hasInput = inputMode === "encoded" ? !!encodedInput.value.trim() : inputMode === "raw" ? !!rawInput.value : !!file;
+      goBtn.disabled = !hasInput;
+      disassembleBtn.disabled = goBtn.disabled || !["luau", "auto"].includes($("dialect-select").value);
     }
   }
   async function decompile() { return runEndpoint(false); }
@@ -696,7 +712,7 @@
   $("dialect-select").addEventListener("change", () => {
     const d = $("dialect-select").value;
     $("output-format").textContent = d === "luau" ? "Luau (.luau) — Roblox" : d === "auto" ? "Auto detected (.lua / .luau)" : "Lua source (.lua)";
-    disassembleBtn.disabled = d !== "luau" && d !== "auto";
+    disassembleBtn.disabled = (d !== "luau" && d !== "auto") || goBtn.disabled;
   });
   setInputMode("file");
 

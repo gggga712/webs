@@ -90,3 +90,46 @@ def test_all_native_engines_failing_returns_execution_error(monkeypatch):
     )
     with pytest.raises(EngineExecutionError, match="All installed Luau decompilers failed"):
         luau_backends.decompile_luau(b"bytecode")
+
+
+def test_native_value_error_falls_back_to_secondary_engine(monkeypatch):
+    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
+    monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
+
+    def truncated_jte(binary, data):
+        raise ValueError("Unexpected end of bytecode")
+
+    monkeypatch.setattr(luau_backends, "_run_jte", truncated_jte)
+    monkeypatch.setattr(
+        luau_backends,
+        "_run_pumbaa",
+        lambda binary, data: "return game:GetService('Players')",
+    )
+
+    assert luau_backends.decompile_luau(b"realistic-bytecode") == "return game:GetService('Players')"
+
+
+def test_all_native_value_errors_become_engine_execution_error(monkeypatch):
+    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
+    monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
+
+    def truncated(*args, **kwargs):
+        raise ValueError("Unexpected end of bytecode")
+
+    monkeypatch.setattr(luau_backends, "_run_jte", truncated)
+    monkeypatch.setattr(luau_backends, "_run_pumbaa", truncated)
+
+    with pytest.raises(EngineExecutionError, match="All installed Luau decompilers failed"):
+        luau_backends.decompile_luau(b"truncated-bytecode")
+
+
+def test_standard_lua_value_error_is_reported_as_engine_failure(monkeypatch):
+    monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/jte")
+    monkeypatch.setattr(
+        luau_backends,
+        "_run_jte",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("Unexpected end of bytecode")),
+    )
+
+    with pytest.raises(EngineExecutionError, match="JTE could not decompile"):
+        luau_backends.decompile_standard_lua(b"truncated-lua-bytecode")

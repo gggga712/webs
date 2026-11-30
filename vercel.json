@@ -6,8 +6,8 @@
     },
     "backend": {
       "root": ".",
-      "entrypoint": "main:app",
-      "framework": "fastapi"
+      "entrypoint": "Dockerfile.vercel",
+      "runtime": "container"
     }
   },
   "rewrites": [

@@ -138,6 +138,15 @@ async def _api_decompile_queued(
                 raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {exc}")
             except EngineUnavailableError as exc:
                 logger.warning("Decompiler unavailable: %s", exc)
+                if dialect == "luau":
+                    try:
+                        parsed = parse_bytecode(data)
+                    except ValueError as parse_exc:
+                        raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {parse_exc}")
+                    # Explicitly return disassembly, never fabricated source, so
+                    # API clients still receive useful output on parser-only hosts.
+                    source = "-- SOURCE RECOVERY UNAVAILABLE: DISASSEMBLY ONLY\\n" + disassemble(parsed, filename=filename)
+                    return JSONResponse({"data": source, "queuePosition": depth})
                 raise HTTPException(status_code=503, detail="The required decompiler engine is not installed on this server")
             except (asyncio.TimeoutError, subprocess.TimeoutExpired) as exc:
                 logger.warning("Decompiler timed out: %s", type(exc).__name__)
@@ -492,6 +501,15 @@ async def _decompile_route(request: Request, output: str, forced_dialect: str | 
     if filename:
         options = {**options, "filename": filename}
     if dialect == "luau":
+        # Plain Luau source text is not bytecode. Give callers the right tool
+        # instead of passing source through the bytecode engine and reporting 503.
+        if forced_dialect == "luau":
+            prefix = data.lstrip()[:64]
+            if prefix.startswith((b"local ", b"return ", b"function ", b"print(", b"game:", b"--")):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Received Luau source text, not compiled bytecode. Compile it with ReleaseLuau before decompiling.",
+                )
         try:
             source = hybrid_luau_decompile(data, filename=filename, options=options)
         except ValueError as exc:

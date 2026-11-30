@@ -43,3 +43,10 @@ Never commit private tokens to GitHub. Add them only in Vercel Project → Setti
 - `GET /languages` should list `auto` and `luau` when no external WASM service is configured.
 - Upload a Luau bytecode file you own or are authorized to inspect. Current best-effort decompilation is not guaranteed to recover exact original source.
 - `GET /docs` opens the FastAPI API documentation.
+## ReleaseLuau native VM build
+
+The repository package is listed in `requirements.txt`. During package installation, `setup.py` attempts to compile `engines/releaseluau/main.cpp` with a C++17 compiler and package the executable into the Python function. No `RELEASE_LUAU_COMMAND` environment variable is needed when that bundled binary is present. The optional variable can still override the executable with an argv template containing `{input}`, `{output}`, and `{seed}`.
+
+After deploying, open `/api/engines` and verify that `release_luau.available` is `true`. If it is false, the Vercel build did not provide a usable C++ toolchain or did not package the executable; the API intentionally returns HTTP 503 instead of falling back to a fake obfuscator. In that case, Vercel's Python function cannot run this native engine as deployed, and the build environment must be adjusted before enabling Release builds.
+
+ReleaseLuau VM v1 supports only the documented source subset in the README. It is not a complete Luau compiler; unsupported syntax is rejected. Validate generated scripts in Roblox Luau before production use.

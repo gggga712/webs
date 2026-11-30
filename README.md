@@ -29,7 +29,7 @@ See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for pinned upstream revis
 - `POST /api/disassemble`, `/api/cfg`, `/api/ssa` — Luau bytecode analysis
 - `POST /api/clean` — offline Luau source cleanup
 - `POST /api/compile` — compile Luau source when `luau-compile` is installed
-- `POST /api/obfuscate` — Xynx Obfuscator Release: ReleaseLuau randomized VM obfuscation when configured
+- `POST /api/obfuscate` — Xynx Obfuscator Release: native ReleaseLuau C++ VM v1
 
 Supported dialect values: `auto`, `luau`, `lua51`, `lua52`, `lua53`, `lua54`, `lua55`, `luajit`.
 
@@ -54,4 +54,6 @@ Xynx processes bytecode supplied by the user. It does not connect to Roblox clie
 
 ## Xynx Obfuscator — Release
 
-The Release workbench accepts Luau source, provides a sample, and submits builds with `Ctrl+Enter` or the **Obfuscate** button. Each configured engine run receives fresh random entropy and returns a `.luau` output with Copy and Download actions. VM obfuscation is not unbreakable: do not embed secrets, and test output before shipping. The actual ReleaseLuau VM engine must be installed and configured with `RELEASE_LUAU_COMMAND`; the UI reports unavailable status until then.
+The Release workbench accepts source and returns a standalone Luau VM wrapper. The native C++17 compiler is built during local packaging and by the Python package install used for Vercel deployment (`requirements.txt` includes the repository package). For a local build, run `bash scripts/build_releaseluau.sh`; the executable is written to `engines/bin/releaseluau`. `RELEASE_LUAU_COMMAND` remains an optional argv-template override.
+
+**v1 language boundary:** this is a real bytecode compiler and VM for a deliberately small Luau subset: local assignments, numeric/string/boolean/nil literals, arithmetic, comparisons, concatenation, global function calls, and a terminal return. It rejects control flow, function declarations, table constructors, property/index access, loops, and other unsupported syntax with a compile error. It does not claim full Luau compatibility. Every build gets a fresh opcode permutation, encrypted constant pool, and seed-derived build ID. VM obfuscation is not unbreakable; do not embed secrets, and test output in the target Luau runtime before shipping.

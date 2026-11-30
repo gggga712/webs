@@ -1,0 +1,2 @@
+include engines/releaseluau/main.cpp
+include scripts/build_releaseluau.sh

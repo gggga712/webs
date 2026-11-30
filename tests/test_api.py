@@ -123,7 +123,7 @@ def test_auto_detect_standard_lua_routes_to_jte(monkeypatch):
         captured["data"] = data
         return "-- standard Lua output"
     monkeypatch.setattr(main, "decompile_standard_lua", fake_decompile)
-    bytecode = b"\x1bLua\x54mock-bytecode"
+    bytecode = bytes([27]) + b"Lua" + bytes([0x54]) + b"mock-bytecode"
     encoded = base64.b64encode(bytecode).decode("ascii")
     response = client.post("/api/decompile", json={"script": encoded, "dialect": "auto"})
     assert response.status_code == 200

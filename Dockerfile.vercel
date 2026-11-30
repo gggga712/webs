@@ -1,0 +1,49 @@
+# Vercel container image for the native Xynx backend.
+# Pinned upstream revisions match the native-engine regression workflow.
+FROM rust:1-bookworm AS native-build
+
+ARG JTE_COMMIT=feef0240126d8b0e34db0dff4c63608ccb2aa265
+ARG PUMBAA_COMMIT=ee07098c31e11601a9ca434bc12932a4ded65f7b
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential cmake git pkg-config libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY . .
+
+RUN c++ -std=c++17 -O2 -DNDEBUG engines/releaseluau/main.cpp -o /tmp/releaseluau
+
+RUN git clone https://github.com/jte/lua-decompiler.git /tmp/jte \
+    && git -C /tmp/jte checkout "${JTE_COMMIT}" \
+    && cargo build --manifest-path /tmp/jte/Cargo.toml --release -p cli --bin cli
+
+RUN git clone https://github.com/PumbaaDev/luau-decompiler.git /tmp/pumbaa \
+    && git -C /tmp/pumbaa checkout "${PUMBAA_COMMIT}" \
+    && cargo build --manifest-path /tmp/pumbaa/Cargo.toml --release -p luau-cli --bin luau-decompiler
+
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    XYNX_JTE_DECOMPILER_BIN=/usr/local/bin/xynx-jte-decompiler \
+    XYNX_PUMBAA_DECOMPILER_BIN=/usr/local/bin/luau-decompiler
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+COPY --from=native-build /tmp/jte/target/release/cli /usr/local/bin/xynx-jte-decompiler
+COPY --from=native-build /tmp/pumbaa/target/release/luau-decompiler /usr/local/bin/luau-decompiler
+COPY --from=native-build /tmp/releaseluau /app/engines/bin/releaseluau
+
+RUN chmod 0755 /usr/local/bin/xynx-jte-decompiler \
+    /usr/local/bin/luau-decompiler /app/engines/bin/releaseluau
+
+EXPOSE 80
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-80}"]

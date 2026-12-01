@@ -115,7 +115,8 @@ def test_ssa_records_aux_and_namecall_implicit_receiver_definition():
     assert rows[0]["size"] == 2
     assert [item["register"] for item in rows[0]["definitions"]] == [2, 3]
     assert rows[1]["pc"] == 2
-    assert rows[2]["uses"] == [
+    assert rows[1]["opcode"] == "CALL"
+    assert rows[1]["uses"] == [
         {"register": 2, "version": 1},
         {"register": 3, "version": 1},
         {"register": 4, "version": 0},

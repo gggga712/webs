@@ -48,7 +48,7 @@ jobs:
           git -C /tmp/jte checkout feef0240126d8b0e34db0dff4c63608ccb2aa265
           git clone https://github.com/PumbaaDev/luau-decompiler.git /tmp/pumbaa
           git -C /tmp/pumbaa checkout ee07098c31e11601a9ca434bc12932a4ded65f7b
-          python tools/patch_native_engines.py --jte /tmp/jte --pumbaa /tmp/pumbaa
+          python scripts/patch_native_engines.py --jte /tmp/jte --pumbaa /tmp/pumbaa
 
       - name: Build pinned JTE engine (warnings are errors)
         env:

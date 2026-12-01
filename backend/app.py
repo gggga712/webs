@@ -776,7 +776,8 @@ async def api_obfuscate_analyze(request: Request):
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
     report = await asyncio.to_thread(analyze_luau_source, payload.source, filename=payload.filename)
-    return JSONResponse({"ok": report["compatible"], **report}, status_code=200 if report["compatible"] else 422)
+    status_code = 200 if report["compatible"] else 503 if report.get("engineAvailable") is False else 422
+    return JSONResponse({"ok": report["compatible"], **report}, status_code=status_code)
 
 
 @app.post("/api/obfuscate")
@@ -787,6 +788,8 @@ async def api_obfuscate(request: Request):
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
     report = await asyncio.to_thread(analyze_luau_source, payload.source, filename=payload.filename)
+    if report.get("engineAvailable") is False:
+        raise HTTPException(status_code=503, detail=report["diagnostics"][0]["message"])
     if not report["compatible"]:
         raise HTTPException(status_code=422, detail={"message": "Luau compatibility validation failed", "diagnostics": report["diagnostics"]})
     try:

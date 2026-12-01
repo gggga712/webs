@@ -1,17 +1,16 @@
 """Heuristic regression benchmark for ReleaseLuau obfuscation.
 
-This measures static source leakage and configured integrity features. It does
-not claim that client-side code is impossible to reverse engineer.
+Static source-leakage checks only; this is not a guarantee against reverse engineering.
 """
 from __future__ import annotations
 
 import re
 from typing import Any
 
-from engines.release_luau import obfuscate_luau_source, ReleaseLuauError, ReleaseLuauUnavailable
+from engines.release_luau import obfuscate_luau_source
 
-_STRING_RE = re.compile(r"""(['"])((?:\\.|(?!\\1).)*?)\\1""", re.DOTALL)
-_IDENTIFIER_RE = re.compile(r"\\b[A-Za-z_][A-Za-z0-9_]*\\b")
+_STRING_RE = re.compile(r"""(['"])(.*?)(?<!\\)\1""", re.DOTALL)
+_IDENTIFIER_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 _KEYWORDS = {
     "and", "break", "continue", "do", "else", "elseif", "end", "export",
     "false", "for", "function", "if", "in", "local", "nil", "not", "or",
@@ -30,7 +29,10 @@ def _source_signals(source: str, output: str) -> dict[str, Any]:
         if name not in _KEYWORDS and len(name) > 1
     })
     leaked_literals = [value for value in literals if value in output]
-    leaked_identifiers = [name for name in identifiers if re.search(r"\\b" + re.escape(name) + r"\\b", output)]
+    leaked_identifiers = [
+        name for name in identifiers
+        if re.search(r"\b" + re.escape(name) + r"\b", output)
+    ]
     return {
         "stringLiteralCount": len(literals),
         "visibleStringLiterals": leaked_literals,
@@ -41,7 +43,7 @@ def _source_signals(source: str, output: str) -> dict[str, Any]:
 
 
 def run_obfuscation_benchmark(source: str, filename: str = "benchmark.luau") -> dict[str, Any]:
-    """Build all 8 level/anti-tamper combinations and report transparent heuristics."""
+    """Build all eight level/anti-tamper combinations."""
     results = []
     for level in range(1, 5):
         for anti_tamper in (False, True):

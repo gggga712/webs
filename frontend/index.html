@@ -370,12 +370,12 @@
                 <button type="button" data-obfuscation-level="3" aria-pressed="false">Level 3 · Strong</button>
                 <button type="button" data-obfuscation-level="4" aria-pressed="false">Level 4 · Maximum</button>
               </div>
-              <p class="level-description" id="release-level-description">Level 1 · randomized VM opcode and string-constant encoding.</p>
+              <p class="level-description" id="release-level-description">Level 1 · randomized VM opcodes and single-key string encoding.</p>
               <div class="protection-row">
                 <span class="label">Anti-tamper option<br><span style="color:var(--faint);letter-spacing:.04em">Runtime integrity checks</span></span>
                 <button type="button" id="release-antitamper" aria-pressed="false">Off</button>
               </div>
-              <p class="hint" id="release-options-note" style="text-align:left">Level and Anti-tamper are passed to the native VM compiler. Checks are best-effort and cannot prevent a determined reverse engineer.</p>
+              <p class="hint" id="release-options-note" style="text-align:left">Levels use different constant encodings and runtime checks. Anti-tamper adds opcode-map and bytecode checks. This is best-effort, not anti-decompilation. Current native parser supports a limited Luau subset; test every output in Roblox Studio.</p>
             </div>
             <div class="row" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
               <label class="label" for="release-source">Luau source</label>
@@ -796,10 +796,10 @@
   const releaseBuild = $("release-build"), releaseCopy = $("release-copy"), releaseSave = $("release-save");
   let releaseFilename = "obfuscated.luau";
   const releaseLevelDescriptions = {
-    "1": "Basic identifier and string protection preset.",
-    "2": "Level 2 · adds runtime VM-table and opcode-map integrity checks.",
-    "3": "Level 3 · adds a build-specific bytecode integrity checksum.",
-    "4": "Level 4 · adds runtime dependency checks; combine with Anti-tamper for integrity checks."
+    "1": "Level 1 · randomized opcode map and single-key XOR string encoding.",
+    "2": "Level 2 · per-character randomized XOR keys plus opcode-map integrity checks.",
+    "3": "Level 3 · shuffled per-character key pairs plus bytecode checksum.",
+    "4": "Level 4 · Level 3 encoding plus runtime dependency checks and anti-tamper guards."
   };
   document.querySelectorAll("[data-obfuscation-level]").forEach(button => {
     button.addEventListener("click", () => {

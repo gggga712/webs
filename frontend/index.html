@@ -383,6 +383,8 @@
             </div>
             <textarea id="release-source" spellcheck="false" placeholder="Paste your Luau source here…"></textarea>
             <button class="primary" id="release-build">Obfuscate</button>
+            <button type="button" id="release-benchmark">Run Anti-Skid Benchmark</button>
+            <pre id="release-benchmark-result" class="block" aria-live="polite">Benchmark compares static leakage and integrity guards across all 4 levels. It does not run a Roblox runtime.</pre>
             <p class="hint">or press <kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
             <p class="hint" id="release-build-info">Requires the ReleaseLuau VM engine to be configured by the server.</p>
           </div>
@@ -876,6 +878,33 @@ print(greet(player and player.Name or "Roblox"))
     } finally {
       releaseBuild.disabled = false;
       releaseBuild.textContent = "Obfuscate";
+    }
+  });
+  $("release-benchmark").addEventListener("click", async () => {
+    if (!releaseSource.value.trim()) {
+      $("release-build-info").textContent = "Paste Luau source before running the benchmark.";
+      return;
+    }
+    const button = $("release-benchmark");
+    const report = $("release-benchmark-result");
+    button.disabled = true;
+    button.textContent = "Testing 8 configurations…";
+    report.textContent = "Building levels 1–4 with Anti-tamper off and on…";
+    try {
+      const response = await fetch(apiUrl("/api/obfuscate/benchmark"), {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        body: JSON.stringify({source: releaseSource.value, filename: "benchmark.luau"})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || payload.error || "Benchmark failed");
+      report.textContent = JSON.stringify(payload, null, 2);
+      $("release-build-info").textContent = "Benchmark completed · 8 configurations checked · static heuristics only";
+    } catch (error) {
+      report.textContent = "Benchmark failed: " + error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Run Anti-Skid Benchmark";
     }
   });
   releaseCopy.addEventListener("click", () => copyText(releaseOutput.value, ok => {

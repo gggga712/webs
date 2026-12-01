@@ -49,11 +49,15 @@ def make_macro_comment_ordinary(path: Path, marker: str, end_marker: str) -> Non
 
 
 def patch_jte(root: Path) -> None:
-    replace_exact(
-        root / "cli/Cargo.toml",
-        'utils = { path = "../utils" }\n',
-        "",
-    )
+    # The pinned upstream utils workspace member has only src/main.rs and no
+    # library target. These three crates never import it; remove the stale path
+    # dependencies instead of inventing an empty library just to silence Cargo.
+    for manifest in ("cli/Cargo.toml", "decompiler/Cargo.toml", "disassembler/Cargo.toml"):
+        replace_exact(
+            root / manifest,
+            'utils = { path = "../utils" }\n',
+            "",
+        )
 
     # Integer/Integer division is already handled by the first match arm.
     # The second identical pattern was unreachable and duplicated the same

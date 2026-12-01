@@ -783,11 +783,6 @@ async def api_obfuscate(request: Request):
         raise HTTPException(status_code=503, detail=validation["diagnostics"][0]["message"])
     if not validation["compatible"]:
         raise HTTPException(status_code=422, detail={"message": "Luau compatibility validation failed", "diagnostics": validation["diagnostics"]})
-    validation = await asyncio.to_thread(analyze_luau_source, payload.source, filename=payload.filename)
-    if validation.get("engineAvailable") is False:
-        raise HTTPException(status_code=503, detail=validation["diagnostics"][0]["message"])
-    if not validation["compatible"]:
-        raise HTTPException(status_code=422, detail={"message": "Luau compatibility validation failed", "diagnostics": validation["diagnostics"]})
     try:
         output, build_id = await asyncio.to_thread(
             obfuscate_luau_source, payload.source, filename=payload.filename,

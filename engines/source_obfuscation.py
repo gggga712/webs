@@ -110,6 +110,10 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
                 emit_space()
                 token = match.group(0)
                 end = match.end()
+                # Avoid consuming the first dot of Luau concatenation (`1..x`).
+                if token.endswith(".") and end < len(source) and source[end] == ".":
+                    token = token[:-1]
+                    end -= 1
                 if end < len(source) and (source[end].isalnum() or source[end] == "_"):
                     out.append(token)
                 else:

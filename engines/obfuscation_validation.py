@@ -79,7 +79,6 @@ def analyze_luau_source(source: str, *, filename: str = "script.luau") -> dict[s
     return {
         "compatible": True,
         "engineAvailable": True,
-        "engineAvailable": True,
         "astValidation": ast_validation,
         "diagnostics": [],
         "supportedSubset": [

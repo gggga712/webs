@@ -64,13 +64,13 @@ jobs:
 
           # Unsupported Luau header version must fail before native execution.
           invalid = base64.b64encode(bytes([45]) + b"not-luau-bytecode").decode("ascii")
-          status, _, body = post(
+          v45_status, _, body = post(
               "/api/decompile",
               json.dumps({"script": invalid}).encode("utf-8"),
               "application/json",
           )
           payload = json.loads(body)
-          assert status == 422, (status, payload)
+          assert v45_status == 422, (v45_status, payload)
           assert "version 45" in payload.get("error", ""), payload
 
           # Use a checked-in Luau bytecode file so both transports exercise the
@@ -113,7 +113,7 @@ jobs:
               "raw_binary": "PASS",
               "base64_text": "PASS",
               "base64_json_api": "PASS",
-              "unsupported_version_45_http": status if False else 422,
+              "unsupported_version_45_http": v45_status,
           }, indent=2))
           PY
       - name: Stop container

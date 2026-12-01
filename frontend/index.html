@@ -369,7 +369,7 @@
                 <button type="button" data-obfuscation-level="2" aria-pressed="false">Medium</button>
                 <button type="button" data-obfuscation-level="4" aria-pressed="false">Maximum</button>
               </div>
-              <p class="level-description" id="release-level-description">Level 1 · randomized VM opcodes and single-key string encoding.</p>
+              <p class="level-description" id="release-level-description">Normal (Fast) · Level 1 randomized VM opcodes and single-key string encoding.</p>
               <div class="field" id="release-output-options">
                 <div class="label">Output format</div>
                 <label style="display:flex;gap:10px;align-items:center;margin-top:12px">
@@ -384,7 +384,7 @@
                   <input type="checkbox" checked disabled> Custom VM bytecode
                 </label>
                 <label style="display:flex;gap:10px;align-items:center;margin-top:10px">
-                  <input type="checkbox" checked disabled> Flattened VM dispatch loop
+                  <input type="checkbox" checked disabled> Control Flow Flattening (VM bytecode dispatch)
                 </label>
                 <label style="display:flex;gap:10px;align-items:center;margin-top:10px">
                   <input type="checkbox" id="release-roblox-preflight" checked> Roblox Luau compatibility preflight
@@ -818,9 +818,9 @@
   let releaseFilename = "obfuscated.luau";
   const releaseLevelDescriptions = {
     "1": "Level 1 · randomized opcode map and single-key XOR string encoding.",
-    "2": "Level 2 · per-character randomized XOR keys plus opcode-map integrity checks.",
+    "2": "Medium · Level 2 per-character randomized XOR keys plus opcode-map integrity checks.",
     "3": "Level 3 · shuffled per-character key pairs plus bytecode checksum.",
-    "4": "Level 4 · Level 3 encoding plus runtime dependency checks and anti-tamper guards."
+    "4": "Maximum · Level 4 encoding plus runtime dependency checks and anti-tamper guards."
   };
   document.querySelectorAll("[data-obfuscation-level]").forEach(button => {
     button.addEventListener("click", () => {

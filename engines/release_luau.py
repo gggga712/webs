@@ -49,9 +49,10 @@ def release_luau_status() -> dict[str, object]:
             "error": error, "supportedSubset": ["local assignments", "arithmetic", "comparisons", "concatenation",
             "function calls", "return", "numbers", "strings", "booleans", "nil"]}
 
-def obfuscate_luau_source(source: str, *, filename: str = "script.luau", level: int = 1, anti_tamper: bool = False) -> tuple[str, str]:
+def obfuscate_luau_source(source: str, *, filename: str = "script.luau", level: int = 1, anti_tamper: bool = False, return_wrapper: bool = False) -> tuple[str, str]:
     if not isinstance(level, int) or isinstance(level, bool) or level not in (1, 2, 3, 4): raise ReleaseLuauError("Obfuscation level must be between 1 and 4")
     if not isinstance(anti_tamper, bool): raise ReleaseLuauError("anti_tamper must be a boolean")
+    if not isinstance(return_wrapper, bool): raise ReleaseLuauError("return_wrapper must be a boolean")
     if not isinstance(source, str) or not source.strip(): raise ReleaseLuauError("Enter Luau source code first")
     encoded = source.encode("utf-8")
     if len(encoded) > MAX_SOURCE_BYTES: raise ReleaseLuauError("Source exceeds the 1 MB obfuscation limit")
@@ -82,4 +83,6 @@ def obfuscate_luau_source(source: str, *, filename: str = "script.luau", level: 
         try: text = output.decode("utf-8-sig")
         except UnicodeDecodeError as exc: raise ReleaseLuauError("ReleaseLuau output is not valid UTF-8 Luau source") from exc
         if not text.strip(): raise ReleaseLuauError("ReleaseLuau returned empty output")
+        if return_wrapper:
+            text = "return(function(...)\\n" + text.rstrip() + "\\nend)(...)"
         return text, build_id

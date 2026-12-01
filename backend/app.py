@@ -277,6 +277,8 @@ class ObfuscateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: str = Field(min_length=1, max_length=1_000_000)
     filename: str = Field(default="script.luau", max_length=128)
+    level: int = Field(default=1, ge=1, le=4)
+    anti_tamper: bool = False
 
 
 class BytecodeInput(BaseModel):
@@ -776,7 +778,8 @@ async def api_obfuscate(request: Request):
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
     try:
         output, build_id = await asyncio.to_thread(
-            obfuscate_luau_source, payload.source, filename=payload.filename
+            obfuscate_luau_source, payload.source, filename=payload.filename,
+            level=payload.level, anti_tamper=payload.anti_tamper
         )
     except ReleaseLuauUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))

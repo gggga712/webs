@@ -191,7 +191,9 @@
   .cm { color: #55705f; } .kw { color: var(--red-hi); } .st { color: #cfa57c; } .nm { color: #8fb5c9; }
 
   /* ---------- api reference ---------- */
-  .docs { padding-top: 64px; display: flex; flex-direction: column; gap: 18px; max-width: 920px; }
+  .prometheus-credit { margin: 28px 0 0 calc(var(--side) * 0); padding: 18px 0 30px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; line-height: 1.7; letter-spacing: .04em; }
+  .prometheus-credit a { color: var(--text); text-decoration: underline; }
+    .docs { padding-top: 64px; display: flex; flex-direction: column; gap: 18px; max-width: 920px; }
   .docs h1 { font-family: var(--wide); font-weight: 400; font-size: clamp(28px, 4vw, 44px); margin: 0 0 12px; color: #c9c9cd; }
   .docs p { color: var(--dim); line-height: 1.7; margin: 0; font-size: 14px; }
   .docs .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
@@ -509,6 +511,10 @@
       <div class="panel field"><div class="val">502 · Engine unavailable</div><div class="route-meta">The upstream engine cannot be reached; check /health.</div></div>
     </div>
   </div>
+<footer class="prometheus-credit">
+  Based on Prometheus by Elias Oelschner, <a href="https://github.com/prometheus-lua/Prometheus" target="_blank" rel="noopener noreferrer">https://github.com/prometheus-lua/Prometheus</a>.
+  Prometheus LuaU support is basic and incomplete upstream; validate output in Roblox Studio.
+</footer>
 </main>
 
 <button class="fab" id="fab" aria-label="Jump to decompiler" title="Jump to decompiler">

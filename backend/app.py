@@ -523,12 +523,12 @@ def _looks_like_luau_source_text(data: bytes) -> bool:
 async def _decompile_route(request: Request, output: str, forced_dialect: str | None = None):
     data, dialect, options, filename, is_json, options_present = await _extract_input(request, forced_dialect)
     dialect = _effective_dialect(data, dialect)
-    if dialect == "luau":
-        if forced_dialect == "luau" and _looks_like_luau_source_text(data):
-            raise HTTPException(
-                status_code=422,
-                detail="Received Luau source text, not compiled bytecode (or an invalid bytecode header). Compile it with ReleaseLuau before decompiling.",
-            )
+    if dialect == "luau" and forced_dialect == "luau" and _looks_like_luau_source_text(data):
+        raise HTTPException(
+            status_code=422,
+            detail="Received Luau source text, not compiled bytecode (or an invalid bytecode header). Compile it with ReleaseLuau before decompiling.",
+        )
+    if output == "api" and dialect == "luau":
         _validate_luau_bytecode_version(data)
     if output == "api":
         options = _normalize_xynx_options(options)

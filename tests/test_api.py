@@ -68,6 +68,18 @@ def test_api_decompile_rejects_unsupported_luau_bytecode_version_before_native_e
     }
 
 
+def test_api_decompile_rejects_raw_binary_luau_version_45_before_native_engine():
+    response = client.post(
+        "/api/decompile",
+        content=bytes([45]) + b"not-luau-bytecode",
+        headers={"content-type": "application/octet-stream"},
+    )
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": "Invalid or unsupported bytecode: unsupported Luau bytecode version 45 (supported: 3-14)"
+    }
+
+
 def test_api_decompile_rejects_non_object_options():
     response = client.post("/api/decompile", json={"script": encoded_sample(), "options": []})
     assert response.status_code == 400

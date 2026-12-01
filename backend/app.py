@@ -36,6 +36,7 @@ from engines.luau_backends import (
 from cleaner import offline_clean
 from engines.release_luau import ReleaseLuauUnavailable, ReleaseLuauError, obfuscate_luau_source, release_luau_status
 from engines.luau_compatibility import analyze_luau_compatibility
+from engines.obfuscation_validation import analyze_luau_source
 from engines.prometheus_obfuscator import PrometheusUnavailable, PrometheusError, obfuscate_with_prometheus, prometheus_status
 from engines.source_obfuscation import SourceTransformError, transform_luau_source
 
@@ -787,6 +788,11 @@ async def api_obfuscate(request: Request):
         payload = ObfuscateRequest.model_validate_json(raw)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
+    validation = await asyncio.to_thread(analyze_luau_source, payload.source, filename=payload.filename)
+    if validation.get("engineAvailable") is False:
+        raise HTTPException(status_code=503, detail=validation["diagnostics"][0]["message"])
+    if not validation["compatible"]:
+        raise HTTPException(status_code=422, detail={"message": "Luau compatibility validation failed", "diagnostics": validation["diagnostics"]})
     try:
         output, build_id = await asyncio.to_thread(
             obfuscate_luau_source, payload.source, filename=payload.filename,
@@ -867,14 +873,16 @@ async def api_obfuscate_prometheus(request: Request):
 
 @app.post("/api/obfuscate/analyze")
 async def api_obfuscation_analyze(request: Request):
-    """Heuristic preflight for syntax outside the current ReleaseLuau subset."""
+    """Validate compiler syntax and the exact native ReleaseLuau subset."""
     raw = await _read_limited(request)
     try:
         payload = ObfuscateRequest.model_validate_json(raw)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
-    report = analyze_luau_compatibility(payload.source)
-    return JSONResponse({"ok": True, "analysis": report})
+    report = await asyncio.to_thread(analyze_luau_source, payload.source, filename=payload.filename)
+    analysis = {**report, "status": "within_known_subset" if report["compatible"] else "unsupported_syntax"}
+    status_code = 200 if report["compatible"] else 503 if report.get("engineAvailable") is False else 422
+    return JSONResponse({"ok": report["compatible"], "analysis": analysis, **report}, status_code=status_code)
 
 
 @app.post("/api/obfuscate/benchmark")

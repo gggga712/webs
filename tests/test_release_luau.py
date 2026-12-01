@@ -124,5 +124,5 @@ def test_release_luau_generated_vm_executes_in_luau_runtime(monkeypatch, tmp_pat
             timeout=15,
             check=False,
         )
-        assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
+        assert result.returncode == 0, (result.stderr.decode("utf-8", errors="replace") + "\nGenerated ReleaseLuau source:\n" + output)
         assert result.stdout.decode("utf-8", errors="replace").strip() == "42"

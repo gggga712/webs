@@ -816,6 +816,7 @@ async def api_obfuscate_source(request: Request):
             payload["source"],
             minify=options.get("minify", False),
             mask_numbers=options.get("maskNumbers", False),
+            encode_strings=options.get("encodeStrings", False),
         )
     except SourceTransformError as exc:
         raise HTTPException(status_code=422, detail=str(exc))

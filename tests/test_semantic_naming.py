@@ -24,10 +24,10 @@ def test_infers_module_and_constructor_receiver_from_class_pattern():
     assert "local PlayerModule = {}" in result
     assert "PlayerModule.__index = PlayerModule" in result
     assert "function PlayerModule.new()" in result
-    assert "local self = setmetatable({}, PlayerModule)" in result
-    assert "self.cameras =" in result
-    assert "return self" in result
-    assert "function PlayerModule:GetCameras()" in result
+    assert "local instance = setmetatable({}, PlayerModule)" in result
+    assert "instance.cameras =" in result
+    assert "return instance" in result
+    assert "function PlayerModule:GetCameras()" in result\n    assert "return self.cameras" in result
 
 
 def test_does_not_guess_names_without_full_class_pattern():

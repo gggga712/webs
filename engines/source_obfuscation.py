@@ -28,17 +28,18 @@ def _long_bracket_end(source: str, start: int) -> int | None:
     return None
 
 
-def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bool = False) -> tuple[str, dict[str, int]]:
+def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bool = False, encode_strings: bool = False) -> tuple[str, dict[str, int]]:
     if not isinstance(source, str) or not source.strip():
         raise SourceTransformError("Enter Luau source code first")
     if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
         raise SourceTransformError("Source exceeds the 1 MB transform limit")
-    if not isinstance(minify, bool) or not isinstance(mask_numbers, bool):
+    if not all(isinstance(value, bool) for value in (minify, mask_numbers, encode_strings)):
         raise SourceTransformError("Transform options must be booleans")
 
     out: list[str] = []
     removed_comments = 0
     masked_numbers = 0
+    encoded_strings = 0
     i = 0
     pending_space = False
 
@@ -64,7 +65,15 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
                     i += 1
                     break
                 i += 1
-            out.append(source[start:i])
+            literal = source[start:i]
+            raw = literal[1:-1]
+            # Only encode simple printable ASCII literals. Escaped, multiline,
+            # and non-ASCII strings are preserved byte-for-byte.
+            if encode_strings and i > start + 1 and all(32 <= ord(char) <= 126 and char != "\\" for char in raw):
+                out.append("string.char(" + ",".join(str(ord(char)) for char in raw) + ")")
+                encoded_strings += 1
+            else:
+                out.append(literal)
             continue
 
         if ch == "[":
@@ -132,4 +141,4 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
     if minify:
         result = re.sub(r"[ \t]+", " ", result)
         result = re.sub(r" *\n *", "\n", result)
-    return result, {"commentsRemoved": removed_comments, "numbersMasked": masked_numbers}
+    return result, {"commentsRemoved": removed_comments, "numbersMasked": masked_numbers, "stringsEncoded": encoded_strings}

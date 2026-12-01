@@ -195,6 +195,103 @@ The helper reads bytecode through the executor-provided `getscriptbytecode`, Bas
 
 SaveInstance saving and Xynx decompilation are separate operations. The helper exposes `decompile(scriptInstance)`; it does not silently hook or replace Universal Syn SaveInstance internals. Use only for scripts you own or are authorized to inspect.
 
+
+## Troubleshooting: running a decompiled PlayerModule
+
+A decompiled expression such as:
+
+```lua
+self.cameras = require(script:WaitForChild("CameraModule"))
+self.controls = require(script:WaitForChild("ControlModule"))
+```
+
+depends on the original ModuleScript hierarchy. In Roblox, `script` refers to the exact Script or ModuleScript that is currently executing. It does not automatically refer to the original Roblox `PlayerModule`.
+
+If this code is moved into a different ModuleScript or copied into a test place, `script:WaitForChild("CameraModule")` searches under the new script. It may wait indefinitely because the camera and control modules are children of the real `PlayerScripts.PlayerModule`, not the copied script.
+
+### Use the original PlayerModule from a client LocalScript
+
+For a quick Studio test, run this in a **LocalScript** on the client:
+
+```lua
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+assert(player, "This test must run on the client")
+
+local playerScripts = player:WaitForChild("PlayerScripts")
+local originalPlayerModule = playerScripts:WaitForChild("PlayerModule")
+
+local cameraModuleScript =
+    originalPlayerModule:WaitForChild("CameraModule") :: ModuleScript
+
+local controlModuleScript =
+    originalPlayerModule:WaitForChild("ControlModule") :: ModuleScript
+
+local cameras = require(cameraModuleScript)
+local controls = require(controlModuleScript)
+
+print("CameraModule loaded:", cameras ~= nil)
+print("ControlModule loaded:", controls ~= nil)
+```
+
+### Full wrapper as a separate ModuleScript
+
+If you want to keep the decompiled class wrapper, save it as a **ModuleScript** and resolve the original modules through `LocalPlayer.PlayerScripts.PlayerModule`:
+
+```lua
+--!strict
+
+type CameraModule = any
+type ControlModule = any
+
+local PlayerModule = {}
+PlayerModule.__index = PlayerModule
+
+function PlayerModule.new()
+    local self = setmetatable({}, PlayerModule) :: any
+
+    local player = game:GetService("Players").LocalPlayer
+    assert(player, "PlayerModule wrapper must be required on the client")
+
+    local playerScripts = player:WaitForChild("PlayerScripts")
+    local originalPlayerModule = playerScripts:WaitForChild("PlayerModule")
+
+    local cameraModuleScript =
+        originalPlayerModule:WaitForChild("CameraModule") :: ModuleScript
+    local controlModuleScript =
+        originalPlayerModule:WaitForChild("ControlModule") :: ModuleScript
+
+    self.cameras = require(cameraModuleScript) :: CameraModule
+    self.controls = require(controlModuleScript) :: ControlModule
+
+    return self
+end
+
+function PlayerModule:GetCameras(): CameraModule
+    return self.cameras
+end
+
+function PlayerModule:GetControls(): ControlModule
+    return self.controls
+end
+
+function PlayerModule:GetClickToMoveController()
+    assert(self.controls, "ControlModule not loaded")
+    return self.controls:GetClickToMoveController()
+end
+
+-- Requiring this ModuleScript returns one cached module result per Luau
+-- require environment.
+return PlayerModule.new()
+```
+
+If the code is placed back inside the original `PlayerScripts.PlayerModule` ModuleScript, keep the original relative `script:WaitForChild(...)` paths. The explicit `LocalPlayer` path is for code moved elsewhere.
+
+Roblox caches a successfully required ModuleScript in its require environment, so requiring the same module again is normally safe. The key issue in this example is resolving the correct ModuleScript instance, not avoiding a second `require()`.
+
+This is a runtime-context issue, not proof of a bytecode decompilation failure: the decompiler can preserve the original relative path correctly while copied code still needs its references adjusted for the new location.
+
 ## Deployment
 
 ### Vercel

@@ -47,13 +47,13 @@ def assess_source_quality(source: str) -> SourceQuality:
     # accidentally included the enclosing function's later control flow.
     stub_functions = 0
     local_function = re.compile(
-        r"(?ms)^\\s*local\\s+function\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\([^)]*\\)\\s*(?P<body>.*?)(?=^\\s*end\\b)"
+        r"(?ms)^\s*local\s+function\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*(?P<body>.*?)(?=^\s*end\b)"
     )
     for match in local_function.finditer(source):
         body = match.group("body")
-        local_lines = len(re.findall(r"(?m)^\\s*local\\s+", body))
+        local_lines = len(re.findall(r"(?m)^\s*local\s+", body))
         calls = len(_CALL.findall(body))
-        control = len(re.findall(r"\\b(?:if|for|while|repeat|return)\\b", body))
+        control = len(re.findall(r"\b(?:if|for|while|repeat|return)\b", body))
         generated_aliases = len(_GENERATED_LOCAL.findall(body))
         if local_lines >= 2 and generated_aliases >= 2 and calls == 0 and control == 0:
             stub_functions += 1

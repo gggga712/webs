@@ -361,7 +361,8 @@
               <button type="button" id="release-sample">Load sample</button>
             </div>
             <textarea id="release-source" spellcheck="false" placeholder="Paste your Luau source here…"></textarea>
-            <button class="primary" id="release-build">Obfuscate</button>
+            <div class="row" style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" id="release-analyze">Check Luau Compatibility</button><button class="primary" id="release-build">Obfuscate</button></div>
+            <p class="hint" id="release-diagnostics" role="status" aria-live="polite"></p>
             <p class="hint">or press <kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
             <p class="hint" id="release-build-info">Requires the ReleaseLuau VM engine to be configured by the server.</p>
           </div>
@@ -808,6 +809,34 @@ print(greet(player and player.Name or "Roblox"))
       if (!releaseBuild.disabled) releaseBuild.click();
     }
   });
+  const releaseAnalyze = $("release-analyze");
+  releaseAnalyze.addEventListener("click", async () => {
+    if (!releaseSource.value.trim()) {
+      $("release-diagnostics").textContent = "Paste Luau source before checking.";
+      return;
+    }
+    releaseAnalyze.disabled = true;
+    releaseAnalyze.textContent = "Checking…";
+    $("release-diagnostics").textContent = "Running compiler AST and ReleaseLuau subset validation…";
+    try {
+      const response = await fetch(apiUrl("/api/obfuscate/analyze"), {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.compatible) {
+        const diagnostics = (payload.diagnostics || []).map(d => "Line " + d.line + ", column " + d.column + ": " + d.message).join("\\n");
+        throw new Error(diagnostics || payload.detail || "Unsupported Luau syntax");
+      }
+      $("release-diagnostics").textContent = "Compatible with the current ReleaseLuau subset. " + (payload.astValidation === "passed" ? "Luau compiler AST validation passed." : "Compiler AST validation unavailable; native parser validation passed.");
+    } catch (error) {
+      $("release-diagnostics").textContent = error.message;
+    } finally {
+      releaseAnalyze.disabled = false;
+      releaseAnalyze.textContent = "Check Luau Compatibility";
+    }
+  });
   releaseBuild.addEventListener("click", async () => {
     if (!releaseSource.value.trim()) {
       $("release-build-info").textContent = "Paste Luau source before building.";
@@ -823,7 +852,13 @@ print(greet(player and player.Name or "Roblox"))
         body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
       });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || payload.error || "ReleaseLuau build failed");
+      if (!response.ok) {
+        const detail = payload.detail;
+        const diagnostics = detail && typeof detail === "object" && Array.isArray(detail.diagnostics)
+          ? detail.diagnostics.map(d => "Line " + d.line + ", column " + d.column + ": " + d.message).join("\\n")
+          : (typeof detail === "string" ? detail : "");
+        throw new Error(diagnostics || payload.error || (detail && detail.message) || "ReleaseLuau build failed");
+      }
       if (typeof payload.data !== "string" || !payload.data.trim()) throw new Error("Engine returned empty output");
       releaseOutput.value = payload.data;
       releaseFilename = payload.filename || "obfuscated.luau";

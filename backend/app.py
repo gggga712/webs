@@ -35,6 +35,7 @@ from engines.luau_backends import (
 )
 from cleaner import offline_clean
 from engines.release_luau import ReleaseLuauUnavailable, ReleaseLuauError, obfuscate_luau_source, release_luau_status
+from engines.obfuscation_validation import analyze_luau_source
 
 VERSION = "7.3.1"
 logger = logging.getLogger("xynx.api")
@@ -767,6 +768,17 @@ async def api_compile(request: Request):
 
 
 
+@app.post("/api/obfuscate/analyze")
+async def api_obfuscate_analyze(request: Request):
+    raw = await _read_limited(request)
+    try:
+        payload = ObfuscateRequest.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
+    report = await asyncio.to_thread(analyze_luau_source, payload.source, filename=payload.filename)
+    return JSONResponse({"ok": report["compatible"], **report}, status_code=200 if report["compatible"] else 422)
+
+
 @app.post("/api/obfuscate")
 async def api_obfuscate(request: Request):
     raw = await _read_limited(request)
@@ -774,6 +786,9 @@ async def api_obfuscate(request: Request):
         payload = ObfuscateRequest.model_validate_json(raw)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
+    report = await asyncio.to_thread(analyze_luau_source, payload.source, filename=payload.filename)
+    if not report["compatible"]:
+        raise HTTPException(status_code=422, detail={"message": "Luau compatibility validation failed", "diagnostics": report["diagnostics"]})
     try:
         output, build_id = await asyncio.to_thread(
             obfuscate_luau_source, payload.source, filename=payload.filename

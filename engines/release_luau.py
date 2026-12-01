@@ -84,5 +84,5 @@ def obfuscate_luau_source(source: str, *, filename: str = "script.luau", level: 
         except UnicodeDecodeError as exc: raise ReleaseLuauError("ReleaseLuau output is not valid UTF-8 Luau source") from exc
         if not text.strip(): raise ReleaseLuauError("ReleaseLuau returned empty output")
         if return_wrapper:
-            text = "return(function(...)\\n" + text.rstrip() + "\\nend)(...)"
+            text = "return(function(...)\n" + text.rstrip() + "\nend)(...)"
         return text, build_id

@@ -59,6 +59,15 @@ def test_api_decompile_invalid_base64_uses_error_envelope():
     assert "detail" not in response.json()
 
 
+def test_api_decompile_rejects_unsupported_luau_bytecode_version_before_native_engine():
+    unsupported = base64.b64encode(bytes([45]) + b"not-luau-bytecode").decode("ascii")
+    response = client.post("/api/decompile", json={"script": unsupported})
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": "unsupported Luau bytecode version 45 (supported: 3-14)"
+    }
+
+
 def test_api_decompile_rejects_non_object_options():
     response = client.post("/api/decompile", json={"script": encoded_sample(), "options": []})
     assert response.status_code == 400

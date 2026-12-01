@@ -48,3 +48,23 @@ def test_release_luau_rejects_implicit_global_assignment():
 def test_release_luau_rejects_oversized_source():
     with pytest.raises(release_luau.ReleaseLuauError, match="1 MB"):
         release_luau.obfuscate_luau_source("x" * (release_luau.MAX_SOURCE_BYTES + 1))
+
+def test_release_luau_rejects_invalid_protection_options():
+    with pytest.raises(release_luau.ReleaseLuauError, match="level"):
+        release_luau.obfuscate_luau_source("return 1", level=5)
+    with pytest.raises(release_luau.ReleaseLuauError, match="anti_tamper"):
+        release_luau.obfuscate_luau_source("return 1", anti_tamper="yes")
+
+def test_release_luau_passes_protection_options_to_native_command(monkeypatch):
+    monkeypatch.delenv("RELEASE_LUAU_COMMAND", raising=False)
+    binary = Path("/tmp/fake-releaseluau")
+    monkeypatch.setattr(release_luau, "_binary_path", lambda: binary)
+    captured = {}
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        Path(argv[argv.index("--output") + 1]).write_text("-- output\\nreturn 1", encoding="utf-8")
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+    monkeypatch.setattr(release_luau.subprocess, "run", fake_run)
+    release_luau.obfuscate_luau_source("return 1", level=4, anti_tamper=True)
+    assert captured["argv"][captured["argv"].index("--level") + 1] == "4"
+    assert captured["argv"][captured["argv"].index("--anti-tamper") + 1] == "1"

@@ -383,6 +383,7 @@
             </div>
             <textarea id="release-source" spellcheck="false" placeholder="Paste your Luau source here…"></textarea>
             <button class="primary" id="release-build">Obfuscate</button>
+            <button type="button" id="release-analyze">Check Luau Compatibility</button>
             <button type="button" id="release-benchmark">Run Anti-Skid Benchmark</button>
             <pre id="release-benchmark-result" class="block" aria-live="polite">Benchmark compares static leakage and integrity guards across all 4 levels. It does not run a Roblox runtime.</pre>
             <p class="hint">or press <kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
@@ -878,6 +879,35 @@ print(greet(player and player.Name or "Roblox"))
     } finally {
       releaseBuild.disabled = false;
       releaseBuild.textContent = "Obfuscate";
+    }
+  });
+  $("release-analyze").addEventListener("click", async () => {
+    if (!releaseSource.value.trim()) {
+      $("release-build-info").textContent = "Paste Luau source before checking compatibility.";
+      return;
+    }
+    const button = $("release-analyze");
+    const report = $("release-benchmark-result");
+    button.disabled = true;
+    button.textContent = "Checking…";
+    report.textContent = "Checking for syntax outside the current native compiler subset…";
+    try {
+      const response = await fetch(apiUrl("/api/obfuscate/analyze"), {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || payload.error || "Compatibility check failed");
+      report.textContent = JSON.stringify(payload.analysis, null, 2);
+      $("release-build-info").textContent = payload.analysis.status === "within_known_subset"
+        ? "Preflight passed · still validate the generated script in Roblox Studio"
+        : "Potentially unsupported syntax found · see the report before building";
+    } catch (error) {
+      report.textContent = "Compatibility check failed: " + error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Check Luau Compatibility";
     }
   });
   $("release-benchmark").addEventListener("click", async () => {

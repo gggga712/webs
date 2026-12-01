@@ -313,7 +313,7 @@
             </div>
             <div class="tools">
               <button class="primary" id="go" disabled>Decompile</button>
-              <button id="disassemble" disabled title="Disassembly is not implemented by this API yet (HTTP 501)">Disassembly (501)</button>
+              <button id="disassemble" disabled title="Generate a Luau bytecode instruction listing">Disassemble</button>
             </div>
             <div class="hint">Ctrl + Enter</div>
           </div>
@@ -420,8 +420,8 @@
     <div class="pre-wrap"><pre class="block" id="curl-health"></pre><button data-copy="curl-health">Copy</button></div>
     <h3>Headers and query parameters</h3>
     <p><code>Content-Type: application/json</code> is used for JSON. Send raw bytecode to <code>/konstant/decompile</code> as binary or <code>text/plain</code>. <code>Authorization: Bearer &lt;token&gt;</code> is only required when the upstream engine is protected.</p>
-    <p>This service supports Roblox Luau, standard Lua 5.1–5.5 and LuaJIT 2.0/2.1 bytecode. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is not implemented yet and returns HTTP 501.</p>
-    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Standard Lua 5.x and LuaJIT bytecode are decompiled with the JTE native Rust engine on the hybrid container deployment. <code>/api/disassemble</code> currently returns HTTP 501. <code>/api/cfg</code> supports Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
+    <p>This service supports Roblox Luau, standard Lua 5.1–5.5 and LuaJIT 2.0/2.1 bytecode. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is supported for Roblox Luau bytecode through POST /api/disassemble.</p>
+    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Standard Lua 5.x and LuaJIT bytecode are decompiled with the JTE native Rust engine on the hybrid container deployment. <code>/api/disassemble</code> returns a plain-text Luau instruction listing. <code>/api/cfg</code> supports Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
     <h3>Toolkit requests</h3>
     <p>Disassemble Luau bytecode:</p>
     <div class="pre-wrap"><pre class="block" id="curl-disasm"></pre><button data-copy="curl-disasm">Copy</button></div>
@@ -494,7 +494,7 @@
     ["POST", "/luau/decompile", "Base64 text or JSON; Luau only", "Plain text .luau"],
     ["POST", "/lua/decompile", "Base64 text or JSON; auto Lua 5.x / LuaJIT", "Plain text .lua"],
     ["POST", "/konstant/decompile", "Raw bytecode bytes", "Plain text; Luau on this deployment"],
-    ["POST", "/api/disassemble", "JSON {bytecodeBase64} or {bytecode}", "501 Not implemented on this deployment"],
+    ["POST", "/api/disassemble", "JSON {bytecodeBase64} or {bytecode}", "Plain-text instruction listing; Luau bytecode only"],
     ["POST", "/api/cfg", "JSON {bytecodeBase64} or {script}", "Structured CFG + prototype metadata"],
     ["POST", "/api/clean", "JSON {source, mode?}", "Offline Luau source cleanup"],
     ["POST", "/api/compile", "JSON {source, filename?}", "503 until a Luau compiler binary is configured"],
@@ -507,6 +507,17 @@
     routesEl.appendChild(row);
   });
 
+  function hasSelectedInput() {
+    if (inputMode === "encoded") return !!encodedInput.value.trim();
+    if (inputMode === "raw") return !!rawInput.value;
+    return !!file;
+  }
+  function updateActionButtons() {
+    const hasInput = hasSelectedInput();
+    const dialect = $("dialect-select").value;
+    goBtn.disabled = !hasInput || busy;
+    disassembleBtn.disabled = !hasInput || busy || (dialect !== "luau" && dialect !== "auto");
+  }
   function setInputMode(mode) {
     inputMode = mode;
     document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
@@ -517,9 +528,7 @@
     if (encoded) fileName.textContent = encodedInput.value.trim() ? "Pasted encoded bytecode" : "None";
     else if (raw) fileName.textContent = rawInput.value ? "Pasted raw data" : "None";
     else if (file) fileName.textContent = `${file.name} (${fmtBytes(file.size)})`;
-    const hasInput = encoded ? !!encodedInput.value.trim() : raw ? !!rawInput.value : !!file;
-    goBtn.disabled = !hasInput;
-    disassembleBtn.disabled = true;
+    updateActionButtons();
   }
   document.querySelectorAll("[data-mode]").forEach((button) => button.addEventListener("click", () => setInputMode(button.dataset.mode)));
   encodedInput.addEventListener("input", () => setInputMode("encoded"));
@@ -592,7 +601,7 @@
     if (!f) return;
     if (f.size > MAX_BYTES) { file = null; fileName.textContent = "None"; goBtn.disabled = disassembleBtn.disabled = true; setStatus("File exceeds 4 MB", "err"); return; }
     file = f; setInputMode("file"); fileName.textContent = `${f.name} (${fmtBytes(f.size)})`;
-    goBtn.disabled = false; disassembleBtn.disabled = true; setStatus("Ready", "ok");
+    updateActionButtons(); setStatus("Ready", "ok");
   }
   fileInput.addEventListener("change", () => pick(fileInput.files[0]));
   drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
@@ -637,9 +646,12 @@
   }
   async function runEndpoint(disassemble = false) {
     if (busy) return;
-    if (!disassemble && inputMode === "file" && !file) return;
-    if (disassemble) { setStatus("Disassembly is not implemented yet (HTTP 501).", "err"); return; }
-    busy = true; goBtn.disabled = copyBtn.disabled = saveLuaBtn.disabled = saveLuauBtn.disabled = true;
+    if (!hasSelectedInput()) return;
+    if (disassemble && !["luau", "auto"].includes($("dialect-select").value)) {
+      setStatus("Disassembly is currently available for Roblox Luau only.", "err");
+      return;
+    }
+    busy = true; updateActionButtons(); copyBtn.disabled = saveLuaBtn.disabled = saveLuauBtn.disabled = true;
     setStatus(disassemble ? "Requesting disassembly" : "Decompiling", "busy");
     const t0 = performance.now();
     try {
@@ -712,14 +724,12 @@
       setStatus(err instanceof TypeError ? "Request blocked. Check the API origin and CORS settings." : err.message, "err");
     } finally {
       busy = false;
-      const hasInput = inputMode === "encoded" ? !!encodedInput.value.trim() : inputMode === "raw" ? !!rawInput.value : !!file;
-      goBtn.disabled = !hasInput;
-      disassembleBtn.disabled = true;
+      updateActionButtons();
     }
   }
   async function decompile() { return runEndpoint(false); }
   goBtn.addEventListener("click", decompile);
-  disassembleBtn.addEventListener("click", () => setStatus("Disassembly is not implemented yet (HTTP 501).", "err"));
+  disassembleBtn.addEventListener("click", () => runEndpoint(true));
   window.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("view-dash").hidden) { e.preventDefault(); decompile(); }
   });
@@ -753,7 +763,7 @@
   $("dialect-select").addEventListener("change", () => {
     const d = $("dialect-select").value;
     $("output-format").textContent = d === "luau" ? "Luau (.luau) — Roblox" : d === "auto" ? "Auto detected (.lua / .luau)" : "Lua source (.lua)";
-    disassembleBtn.disabled = true;
+    updateActionButtons();
   });
   setInputMode("file");
 

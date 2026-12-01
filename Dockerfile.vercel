@@ -17,11 +17,11 @@ RUN c++ -std=c++17 -O2 -DNDEBUG engines/releaseluau/main.cpp -o /tmp/releaseluau
 
 RUN git clone https://github.com/jte/lua-decompiler.git /tmp/jte \
     && git -C /tmp/jte checkout "${JTE_COMMIT}" \
-    && cargo build --manifest-path /tmp/jte/Cargo.toml --release -p cli --bin cli
-
-RUN git clone https://github.com/PumbaaDev/luau-decompiler.git /tmp/pumbaa \
+    && git clone https://github.com/PumbaaDev/luau-decompiler.git /tmp/pumbaa \
     && git -C /tmp/pumbaa checkout "${PUMBAA_COMMIT}" \
-    && cargo build --manifest-path /tmp/pumbaa/Cargo.toml --release -p luau-cli --bin luau-decompiler
+    && python3 scripts/patch_native_engines.py --jte /tmp/jte --pumbaa /tmp/pumbaa \
+    && RUSTFLAGS="-D warnings" cargo build --manifest-path /tmp/jte/Cargo.toml --release -p cli --bin cli \
+    && RUSTFLAGS="-D warnings" cargo build --manifest-path /tmp/pumbaa/Cargo.toml --release -p luau-cli --bin luau-decompiler
 
 FROM python:3.12-slim AS runtime
 

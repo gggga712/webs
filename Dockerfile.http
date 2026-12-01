@@ -44,7 +44,7 @@ COPY --from=engines /build/prometheus /opt/prometheus
 RUN chmod 0755 /usr/local/bin/xynx-jte-decompiler /usr/local/bin/luau-decompiler /app/engines/bin/releaseluau \
     && /app/engines/bin/releaseluau --version \
     && luajit /opt/prometheus/src/cli.lua --version \
-    && printf "local n = 1\\nprint(n)\\n" > /tmp/prometheus-smoke.luau \
+    && printf 'local n = 1\nprint(n)\n' > /tmp/prometheus-smoke.luau \
     && luajit /opt/prometheus/src/cli.lua --preset Weak --LuaU --nocolors --out /tmp/prometheus-smoke.out.luau /tmp/prometheus-smoke.luau \
     && test -s /tmp/prometheus-smoke.out.luau
 EXPOSE 8000

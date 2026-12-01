@@ -73,6 +73,16 @@ jobs:
           assert v45_status == 422, (v45_status, payload)
           assert "version 45" in payload.get("error", ""), payload
 
+          raw_invalid = bytes([45]) + b"not-luau-bytecode"
+          v45_raw_status, _, raw_error = post(
+              "/api/decompile",
+              raw_invalid,
+              "application/octet-stream",
+          )
+          raw_payload = json.loads(raw_error)
+          assert v45_raw_status == 422, (v45_raw_status, raw_payload)
+          assert "version 45" in raw_payload.get("error", ""), raw_payload
+
           # Use a checked-in Luau bytecode file so both transports exercise the
           # actual native engines in the running container, not mocked functions.
           bytecode = pathlib.Path(
@@ -113,7 +123,8 @@ jobs:
               "raw_binary": "PASS",
               "base64_text": "PASS",
               "base64_json_api": "PASS",
-              "unsupported_version_45_http": v45_status,
+              "unsupported_version_45_base64_http": v45_status,
+              "unsupported_version_45_raw_http": v45_raw_status,
           }, indent=2))
           PY
       - name: Stop container

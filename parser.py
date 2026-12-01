@@ -94,7 +94,20 @@ OPCODES = {
     79: "JUMPXEQKN",
     80: "JUMPXEQKS",
     81: "IDIV",
+    81: "IDIV",
     82: "IDIVK",
+    83: "GETUDATAKS",
+    84: "SETUDATAKS",
+    85: "NAMECALLUDATA",
+    86: "NEWCLASSMEMBER",
+    87: "CALLFB",
+    88: "CMPPROTO",
+    89: "FASTPCALL",
+    90: "NEWCLASS",
+    91: "CONSTRUCT",
+    92: "FINCONSTRUCT",
+    93: "GETPRIVATEFIELD",
+    94: "SETPRIVATEFIELD",
 }
 
 
@@ -144,6 +157,87 @@ class Bytecode:
     strings: List[str]
     protos: List[Proto]
     main_proto: int
+
+
+# These opcodes consume the following 32-bit word as AUX in the supported
+# Luau bytecode instruction set. NEWCLOSURE is followed by CAPTURE opcodes;
+# DUPCLOSURE has no AUX word.
+AUX_OPCODE_NAMES = frozenset({
+    "GETGLOBAL", "SETGLOBAL", "GETIMPORT", "GETTABLEKS", "SETTABLEKS",
+    "NAMECALL",
+    "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT", "JUMPIFNOTEQ",
+    "JUMPIFNOTLE", "JUMPIFNOTLT",
+    "NEWTABLE", "SETLIST", "FORGLOOP", "FASTCALL3", "LOADKX",
+    "FASTCALL2", "FASTCALL2K",
+    "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS",
+    "GETUDATAKS", "SETUDATAKS", "NAMECALLUDATA", "NEWCLASSMEMBER",
+    "CALLFB", "CMPPROTO", "NEWCLASS", "CONSTRUCT",
+    "GETPRIVATEFIELD", "SETPRIVATEFIELD",
+})
+
+
+@dataclass(frozen=True)
+class DecodedInstruction:
+    pc: int
+    word: int
+    opcode: int
+    name: str
+    a: int
+    b: int
+    c: int
+    d: int
+    e: int
+    aux: Optional[int] = None
+
+    @property
+    def size(self) -> int:
+        return 2 if self.aux is not None else 1
+
+    @property
+    def next_pc(self) -> int:
+        return self.pc + self.size
+
+
+def decode_instruction_words(code: List[int]) -> List[DecodedInstruction]:
+    """Decode logical instructions while retaining their raw word PCs.
+
+    AUX words are attached to their owning instruction and never emitted as
+    standalone opcodes. Branch offsets and debug-local ranges continue to use
+    bytecode word PCs, not the compacted instruction-list index.
+    """
+    decoded: List[DecodedInstruction] = []
+    pc = 0
+    while pc < len(code):
+        word = code[pc]
+        opcode = word & 0xFF
+        name = OPCODES.get(opcode, f"OP_{opcode}")
+        aux: Optional[int] = None
+        if name in AUX_OPCODE_NAMES:
+            if pc + 1 >= len(code):
+                raise ValueError(f"Missing AUX word for {name} at pc {pc}")
+            aux = code[pc + 1] & 0xFFFFFFFF
+
+        d = (word >> 16) & 0xFFFF
+        if d & 0x8000:
+            d -= 0x10000
+        e = (word >> 8) & 0xFFFFFF
+        if e & 0x800000:
+            e -= 0x1000000
+
+        decoded.append(DecodedInstruction(
+            pc=pc,
+            word=word,
+            opcode=opcode,
+            name=name,
+            a=(word >> 8) & 0xFF,
+            b=(word >> 16) & 0xFF,
+            c=(word >> 24) & 0xFF,
+            d=d,
+            e=e,
+            aux=aux,
+        ))
+        pc += 2 if aux is not None else 1
+    return decoded
 
 
 class BytecodeReader:
@@ -354,7 +448,7 @@ def parse_bytecode(data: bytes) -> Bytecode:
 
 
 def disassemble(bc: "Bytecode", filename: Optional[str] = None) -> str:
-    """Produce a human-readable disassembly."""
+    """Produce a word-PC-accurate disassembly with AUX attached to its owner."""
     lines: List[str] = []
     header = f"-- Luau bytecode v{bc.version} (type v{bc.type_version})"
     if filename:
@@ -365,14 +459,14 @@ def disassemble(bc: "Bytecode", filename: Optional[str] = None) -> str:
 
     if bc.strings:
         lines.append("-- === String Table ===")
-        for i, s in enumerate(bc.strings, 1):
-            preview = repr(s) if len(s) < 80 else repr(s[:77]) + "..."
+        for i, value in enumerate(bc.strings, 1):
+            preview = repr(value) if len(value) < 80 else repr(value[:77]) + "..."
             lines.append(f"--  [{i}] {preview}")
         lines.append("")
 
-    for pi, proto in enumerate(bc.protos):
-        name = proto.debug_name or f"proto_{pi}"
-        lines.append(f"-- === Function {pi}: {name} ===")
+    for proto_index, proto in enumerate(bc.protos):
+        name = proto.debug_name or f"proto_{proto_index}"
+        lines.append(f"-- === Function {proto_index}: {name} ===")
         lines.append(
             f"-- params={proto.num_params}  stack={proto.max_stack_size}  "
             f"upvalues={proto.num_upvalues}  vararg={proto.is_vararg}  line={proto.line_defined}"
@@ -380,106 +474,153 @@ def disassemble(bc: "Bytecode", filename: Optional[str] = None) -> str:
 
         if proto.constants:
             lines.append("-- constants:")
-            for ci, c in enumerate(proto.constants):
-                if c.kind == "string":
-                    val = repr(c.value)
-                elif c.kind == "import":
-                    val = f"0x{c.value:08x}"
+            for constant_index, constant in enumerate(proto.constants):
+                if constant.kind == "string":
+                    value = repr(constant.value)
+                elif constant.kind == "import":
+                    value = f"0x{constant.value:08x}"
                 else:
-                    val = repr(c.value)
-                lines.append(f"--   [{ci}] {c.kind}: {val}")
+                    value = repr(constant.value)
+                lines.append(f"--   [{constant_index}] {constant.kind}: {value}")
 
         lines.append("")
-        i = 0
-        while i < len(proto.code):
-            insn = proto.code[i]
-            op = insn & 0xFF
-            a = (insn >> 8) & 0xFF
-            b = (insn >> 16) & 0xFF
-            c = (insn >> 24) & 0xFF
-            name = OPCODES.get(op, f"OP_{op}")
-
-            # Most AUX-carrying opcodes
-            if name in ("GETIMPORT", "GETTABLEKS", "SETTABLEKS", "NAMECALL", "NEWCLOSURE", "DUPCLOSURE") and i + 1 < len(proto.code):
-                aux = proto.code[i + 1]
-                lines.append(f"{i:4d}  {name:<14} A={a:<3} B={b:<3} C={c:<3}  ; aux={aux}")
-                i += 2
-                continue
-
-            lines.append(f"{i:4d}  {name:<14} A={a:<3} B={b:<3} C={c}")
-            i += 1
+        for insn in decode_instruction_words(proto.code):
+            operands = f"A={insn.a:<3} B={insn.b:<3} C={insn.c:<3}"
+            if insn.aux is not None:
+                operands += f"  ; AUX=0x{insn.aux:08x}"
+            if insn.name == "JUMPX":
+                operands += f"  ; E={insn.e}"
+            elif insn.name in {
+                "JUMP", "JUMPBACK", "JUMPIF", "JUMPIFNOT",
+                "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT", "JUMPIFNOTEQ",
+                "JUMPIFNOTLE", "JUMPIFNOTLT", "FORNPREP", "FORNLOOP",
+                "FORGLOOP", "FORGPREP", "FORGPREP_INEXT", "FORGPREP_NEXT",
+                "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS",
+            }:
+                operands += f"  ; D={insn.d}"
+            lines.append(f"{insn.pc:4d}  {insn.name:<16} {operands}")
 
         lines.append("")
 
     return "\n".join(lines)
 
 
+def _instruction_jump_target(insn: DecodedInstruction) -> Optional[int]:
+    """Return a branch destination in raw Luau word-PC coordinates."""
+    if insn.name == "JUMPX":
+        displacement = insn.e
+    elif insn.name == "LOADB":
+        if insn.c == 0:
+            return None
+        displacement = insn.c
+    else:
+        displacement = insn.d
+    return insn.pc + 1 + displacement
+
+
 def build_cfg(bc: "Bytecode") -> dict:
-    """Build a conservative basic-block CFG for every prototype."""
-    jump_ops = {
-        "JUMP", "JUMPBACK", "JUMPIF", "JUMPIFNOT",
-        "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT",
+    """Build a CFG from logical instructions, never interpreting AUX as code."""
+    conditional_jumps = {
+        "JUMPIF", "JUMPIFNOT", "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT",
         "JUMPIFNOTEQ", "JUMPIFNOTLE", "JUMPIFNOTLT",
-        "FORNPREP", "FORNLOOP", "FORGLOOP", "FORGPREP",
-        "JUMPX", "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS",
+        "FORNPREP", "FORNLOOP", "FORGLOOP",
+        "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS",
+        "CMPPROTO",
+    }
+    unconditional_jumps = {
+        "JUMP", "JUMPBACK", "JUMPX",
+        "FORGPREP", "FORGPREP_INEXT", "FORGPREP_NEXT",
     }
     result = {"version": bc.version, "protos": []}
 
-    for pi, proto in enumerate(bc.protos):
-        code = proto.code
-        name = proto.debug_name or f"proto_{pi}"
-        leaders = {0} if code else set()
+    for proto_index, proto in enumerate(bc.protos):
+        instructions = decode_instruction_words(proto.code)
+        name = proto.debug_name or f"proto_{proto_index}"
+        if not instructions:
+            result["protos"].append({
+                "id": proto_index, "name": name, "num_instructions": 0,
+                "num_words": 0, "blocks": [], "edges": [], "unresolved_targets": [],
+            })
+            continue
 
-        for i, insn in enumerate(code):
-            op_name = OPCODES.get(insn & 0xFF, "")
-            if op_name not in jump_ops:
+        instruction_pcs = {item.pc for item in instructions}
+        leaders = {instructions[0].pc}
+        unresolved_targets: list[int] = []
+
+        for insn in instructions:
+            has_jump = (
+                insn.name in conditional_jumps
+                or insn.name in unconditional_jumps
+                or (insn.name == "LOADB" and insn.c != 0)
+            )
+            if has_jump:
+                target = _instruction_jump_target(insn)
+                if target is not None:
+                    if target in instruction_pcs:
+                        leaders.add(target)
+                    elif 0 <= target < len(proto.code):
+                        unresolved_targets.append(target)
+            if has_jump or insn.name == "RETURN":
+                if insn.next_pc in instruction_pcs:
+                    leaders.add(insn.next_pc)
+
+        starts = sorted(leaders)
+        start_indices = [next(i for i, item in enumerate(instructions) if item.pc == pc) for pc in starts]
+        blocks: list[dict[str, int]] = []
+        block_instructions: list[list[DecodedInstruction]] = []
+        for block_index, first_index in enumerate(start_indices):
+            next_index = start_indices[block_index + 1] if block_index + 1 < len(start_indices) else len(instructions)
+            chunk = instructions[first_index:next_index]
+            if not chunk:
                 continue
-            displacement = (insn >> 16) & 0xFFFF
-            if displacement >= 0x8000:
-                displacement -= 0x10000
-            target = i + 1 + displacement
-            if 0 <= target < len(code):
-                leaders.add(target)
-            # The instruction after a branch starts a new block only if it exists.
-            if i + 1 < len(code):
-                leaders.add(i + 1)
+            block_instructions.append(chunk)
+            blocks.append({
+                "id": len(blocks),
+                "start": chunk[0].pc,
+                "end": chunk[-1].next_pc - 1,
+                "instruction_count": len(chunk),
+            })
 
-        starts = sorted(x for x in leaders if 0 <= x < len(code))
-        blocks = []
-        for bi, block_start in enumerate(starts):
-            block_end = starts[bi + 1] - 1 if bi + 1 < len(starts) else len(code) - 1
-            if block_end >= block_start:
-                blocks.append({"id": len(blocks), "start": block_start, "end": block_end})
+        block_by_start = {block["start"]: block["id"] for block in blocks}
+        edges: list[dict[str, Any]] = []
+        edge_keys: set[tuple[int, int, str]] = set()
 
-        edges = []
-        for bi, block in enumerate(blocks):
-            last = code[block["end"]]
-            op_name = OPCODES.get(last & 0xFF, "")
-            if op_name in jump_ops:
-                displacement = (last >> 16) & 0xFFFF
-                if displacement >= 0x8000:
-                    displacement -= 0x10000
-                target = block["end"] + 1 + displacement
-                for target_block in blocks:
-                    if target_block["start"] <= target <= target_block["end"]:
-                        conditional_ops = {
-                            "JUMPIF", "JUMPIFNOT", "JUMPIFEQ", "JUMPIFLE",
-                            "JUMPIFLT", "JUMPIFNOTEQ", "JUMPIFNOTLE",
-                            "JUMPIFNOTLT", "JUMPXEQKNIL", "JUMPXEQKB",
-                            "JUMPXEQKN", "JUMPXEQKS",
-                        }
-                        edge_type = "branch" if op_name in conditional_ops else "jump"
-                        edges.append({"from": bi, "to": target_block["id"], "type": edge_type})
-                        break
-            if bi + 1 < len(blocks):
-                edges.append({"from": bi, "to": bi + 1, "type": "fallthrough"})
+        def add_edge(source_id: int, target_pc: int, edge_type: str) -> None:
+            target_id = block_by_start.get(target_pc)
+            if target_id is None:
+                if 0 <= target_pc < len(proto.code):
+                    unresolved_targets.append(target_pc)
+                return
+            key = (source_id, target_id, edge_type)
+            if key not in edge_keys:
+                edge_keys.add(key)
+                edges.append({"from": source_id, "to": target_id, "type": edge_type})
+
+        for block, chunk in zip(blocks, block_instructions):
+            last = chunk[-1]
+            block_id = block["id"]
+            if last.name in conditional_jumps:
+                target = _instruction_jump_target(last)
+                if target is not None:
+                    add_edge(block_id, target, "branch")
+                add_edge(block_id, last.next_pc, "fallthrough")
+            elif last.name in unconditional_jumps or (last.name == "LOADB" and last.c != 0):
+                target = _instruction_jump_target(last)
+                if target is not None:
+                    add_edge(block_id, target, "jump")
+            elif last.name == "RETURN":
+                pass
+            else:
+                add_edge(block_id, last.next_pc, "fallthrough")
 
         result["protos"].append({
-            "id": pi,
+            "id": proto_index,
             "name": name,
-            "num_instructions": len(code),
+            "num_instructions": len(instructions),
+            "num_words": len(proto.code),
             "blocks": blocks,
             "edges": edges,
+            "unresolved_targets": sorted(set(unresolved_targets)),
         })
 
     return result
@@ -551,75 +692,176 @@ def _try_source(bc: "Bytecode") -> str:
 
 
 def build_ssa(bc: "Bytecode", renaming: str = "INFER") -> dict:
-    """Build conservative per-instruction register SSA where effects are known.
+    """Build conservative register SSA over logical instructions.
 
-    This is deliberately not complete control-flow SSA: values at joins are
-    not phi-merged, and instructions with dynamic register effects are marked
-    unknown rather than guessed.
+    AUX words are metadata owned by the preceding opcode. They are excluded
+    from the instruction stream while all program counters remain raw word PCs.
+    CALL/NAMECALL operands and multi-register CONCAT ranges are represented
+    explicitly; control-flow joins are still not phi-resolved.
     """
     protos = []
     for proto_index, proto in enumerate(bc.protos):
         versions: dict[int, int] = {}
         instructions = []
         debug_name = proto.debug_name or f"proto_{proto_index}"
-        for pc, word in enumerate(proto.code):
-            opcode = word & 0xFF
-            a, b, c = (word >> 8) & 0xFF, (word >> 16) & 0xFF, (word >> 24) & 0xFF
-            opname = OPCODES.get(opcode, f"OP_{opcode}")
+
+        def use(register: int) -> dict[str, int]:
+            return {"register": register, "version": versions.get(register, 0)}
+
+        for insn in decode_instruction_words(proto.code):
+            opname = insn.name
+            a, b, c = insn.a, insn.b, insn.c
             uses: list[dict[str, int]] = []
-            definition = None
+            dest_registers: list[int] = []
             status = "known"
-            dest = None
+
             if opname == "MOVE":
-                uses = [{"register": b, "version": versions.get(b, 0)}]
-                dest = a
-            elif opname in {"LOADNIL", "LOADB", "LOADN", "LOADK", "GETGLOBAL",
-                            "GETUPVAL", "GETIMPORT", "NEWTABLE", "DUPTABLE",
-                            "NOT", "MINUS", "LENGTH"}:
-                dest = a
-            elif opname in {"GETTABLE", "GETTABLEKS", "GETTABLEN", "NAMECALL"}:
-                uses = [{"register": b, "version": versions.get(b, 0)}]
-                dest = a
-            elif opname in {"ADD", "SUB", "MUL", "DIV", "MOD", "POW", "AND",
-                            "OR", "CONCAT", "IDIV", "SUBRK", "DIVRK"}:
-                uses = [
-                    {"register": b, "version": versions.get(b, 0)},
-                    {"register": c, "version": versions.get(c, 0)},
-                ]
-                dest = a
-            elif opname in {"ADDK", "SUBK", "MULK", "DIVK", "MODK", "POWK",
-                            "ANDK", "ORK", "IDIVK"}:
-                uses = [{"register": b, "version": versions.get(b, 0)}]
-                dest = a
-            elif opname in {"CALL", "FORGLOOP", "NATIVECALL", "SETLIST", "GETVARARGS"}:
+                uses = [use(b)]
+                dest_registers = [a]
+            elif opname in {
+                "LOADNIL", "LOADB", "LOADN", "LOADK", "LOADKX",
+                "GETGLOBAL", "GETUPVAL", "GETIMPORT", "NEWTABLE", "DUPTABLE",
+                "NEWCLOSURE", "DUPCLOSURE",
+            }:
+                dest_registers = [a]
+            elif opname in {"GETTABLE", "GETTABLEKS", "GETTABLEN"}:
+                uses = [use(b)]
+                if opname == "GETTABLE":
+                    uses.append(use(c))
+                dest_registers = [a]
+            elif opname in {"NAMECALL", "NAMECALLUDATA"}:
+                uses = [use(b)]
+                # NAMECALL writes the method to A and copies the receiver to A+1.
+                dest_registers = [a, a + 1]
+            elif opname in {
+                "ADD", "SUB", "MUL", "DIV", "MOD", "POW",
+                "AND", "OR", "IDIV", "SUBRK", "DIVRK",
+            }:
+                uses = [use(b), use(c)]
+                dest_registers = [a]
+            elif opname == "CONCAT":
+                if b <= c:
+                    uses = [use(register) for register in range(b, c + 1)]
+                dest_registers = [a]
+            elif opname in {
+                "ADDK", "SUBK", "MULK", "DIVK", "MODK", "POWK",
+                "ANDK", "ORK", "IDIVK",
+            }:
+                uses = [use(b)]
+                dest_registers = [a]
+            elif opname in {"NOT", "MINUS", "LENGTH"}:
+                uses = [use(b)]
+                dest_registers = [a]
+            elif opname == "CALL":
+                # B is argument count + 1, including the function register.
+                if b:
+                    uses = [use(register) for register in range(a, a + b)]
+                else:
+                    uses = [use(a)]
+                    status = "unknown-effects"
+                # C is result count + 1; C == 0 is the dynamic MULTRET form.
+                if c:
+                    dest_registers = list(range(a, a + max(0, c - 1)))
+                else:
+                    status = "unknown-effects"
+            elif opname in {"RETURN"}:
+                if insn.b:
+                    uses = [use(register) for register in range(a, a + max(0, insn.b - 1))]
+                else:
+                    uses = [use(a)]
+                    status = "unknown-effects"
+            elif opname in {"SETGLOBAL", "SETUPVAL"}:
+                uses = [use(a)]
+            elif opname == "SETTABLE":
+                uses = [use(a), use(b), use(c)]
+            elif opname in {"SETTABLEKS", "SETTABLEN", "SETPRIVATEFIELD"}:
+                uses = [use(a), use(b)]
+            elif opname == "SETLIST":
+                uses = [use(a)]
+                if c:
+                    uses.extend(use(register) for register in range(b, b + max(0, c - 1)))
+                else:
+                    status = "unknown-effects"
+            elif opname == "CLOSEUPVALS":
+                uses = [use(a)]
+            elif opname in {"FORNPREP", "FORNLOOP"}:
+                uses = [use(register) for register in range(a, a + 4)]
                 status = "unknown-effects"
-            elif opname in {"SETGLOBAL", "SETUPVAL", "CLOSEUPVALS", "SETTABLE",
-                            "SETTABLEKS", "SETTABLEN", "RETURN", "JUMP", "JUMPBACK",
-                            "JUMPIF", "JUMPIFNOT"}:
-                if opname in {"RETURN", "JUMPIF", "JUMPIFNOT"}:
-                    uses = [{"register": a, "version": versions.get(a, 0)}]
+            elif opname == "FORGLOOP":
+                uses = [use(register) for register in range(a, a + 3)]
+                variable_count = (insn.aux or 0) & 0xFF
+                dest_registers = [a + 2] + list(range(a + 3, a + 3 + variable_count))
+                status = "unknown-effects"
+            elif opname in {"GETUDATAKS", "GETPRIVATEFIELD"}:
+                uses = [use(b)]
+                dest_registers = [a]
+            elif opname in {"SETUDATAKS"}:
+                uses = [use(a), use(b)]
+            elif opname == "GETVARARGS":
+                if b:
+                    dest_registers = list(range(a, a + max(0, b - 1)))
+                else:
+                    dest_registers = [a]
+                    status = "unknown-effects"
+            elif opname == "CAPTURE":
+                # Capture A=0/1 reads a local register; A=2 refers to an upvalue.
+                if a in (0, 1):
+                    uses = [use(b)]
+            elif opname in {
+                "JUMP", "JUMPBACK", "JUMPX", "JUMPIF", "JUMPIFNOT",
+                "JUMPIFEQ", "JUMPIFLE", "JUMPIFLT", "JUMPIFNOTEQ",
+                "JUMPIFNOTLE", "JUMPIFNOTLT",
+                "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS",
+            }:
+                if opname in {"JUMPIF", "JUMPIFNOT", "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS"}:
+                    uses = [use(a)]
+                elif opname in {"JUMPIFEQ", "JUMPIFLE", "JUMPIFLT", "JUMPIFNOTEQ", "JUMPIFNOTLE", "JUMPIFNOTLT"}:
+                    uses = [use(a), use((insn.aux or 0) & 0xFF)]
             else:
                 status = "unknown-effects"
 
-            if dest is not None:
+            definitions = []
+            for dest in dest_registers:
                 version = versions.get(dest, 0) + 1
                 versions[dest] = version
-                local = next((item for item in proto.locals
-                              if item.register == dest and item.start_pc <= pc <= item.end_pc), None)
+                local = next((
+                    item for item in proto.locals
+                    if item.register == dest and item.start_pc <= insn.pc <= item.end_pc
+                ), None)
                 base_name = local.name if local and renaming.upper() == "INFER" else f"r{dest}"
-                definition = {"register": dest, "version": version, "name": f"{base_name}_{version}"}
+                definitions.append({
+                    "register": dest,
+                    "version": version,
+                    "name": f"{base_name}_{version}",
+                })
+
             instructions.append({
-                "pc": pc, "opcode": opname, "uses": uses,
-                "definition": definition, "status": status,
+                "pc": insn.pc,
+                "next_pc": insn.next_pc,
+                "size": insn.size,
+                "opcode": opname,
+                "aux": insn.aux,
+                "uses": uses,
+                "definition": definitions[0] if definitions else None,
+                "definitions": definitions,
+                "implicitDefinitions": definitions[1:],
+                "status": status,
             })
+
         protos.append({
-            "id": proto_index, "name": debug_name, "instructions": instructions,
+            "id": proto_index,
+            "name": debug_name,
+            "instructions": instructions,
             "complete": False,
-            "reason": "Conservative local register SSA; control-flow joins and dynamic effects are not phi-resolved.",
+            "reason": "Conservative linear register SSA; AUX is decoded, CALL effects are partial, and control-flow joins are not phi-resolved.",
         })
     return {
-        "available": True, "complete": False, "mode": "conservative-register-ssa",
-        "renaming": renaming, "prototype_count": len(bc.protos), "protos": protos,
+        "available": True,
+        "complete": False,
+        "mode": "conservative-register-ssa",
+        "renaming": renaming,
+        "prototype_count": len(bc.protos),
+        "protos": protos,
     }
 
 

@@ -65,6 +65,7 @@ def compile_fixture(fixture: dict, compilers: dict[str, str]) -> dict:
     if dialect == "luajit21" and not raw.startswith(b"\x1bLJ"):
         raise RuntimeError(f"{fixture['id']} does not have a LuaJIT bytecode header")
     bytecode_version = None
+    verified_opcodes: list[str] = []
     if dialect == "luau":
         if len(raw) < 4:
             raise RuntimeError(f"{fixture['id']} Luau bytecode is unexpectedly short")
@@ -74,6 +75,25 @@ def compile_fixture(fixture: dict, compilers: dict[str, str]) -> dict:
                 f"{fixture['id']} must be a Luau v14 fixture; compiler emitted version {bytecode_version}"
             )
         fixture["bytecode_version"] = bytecode_version
+        required_opcodes = fixture.get("required_bytecode_opcodes", [])
+        if required_opcodes:
+            text_command = [compilers["luau"], "--text", str(source)]
+            text_result = subprocess.run(
+                text_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=60, check=False,
+            )
+            if text_result.returncode != 0:
+                raise RuntimeError(
+                    f"{fixture['id']} text disassembly failed: "
+                    f"{text_result.stderr.decode('utf-8', 'replace')[-2000:]}"
+                )
+            disassembly = text_result.stdout.decode("utf-8", "replace")
+            missing_opcodes = [op for op in required_opcodes if op not in disassembly]
+            if missing_opcodes:
+                raise RuntimeError(
+                    f"{fixture['id']} did not emit required bytecode opcode(s): {missing_opcodes}"
+                )
+            verified_opcodes = list(required_opcodes)
     else:
         fixture["bytecode_version"] = None
     output.write_bytes(raw)
@@ -85,6 +105,7 @@ def compile_fixture(fixture: dict, compilers: dict[str, str]) -> dict:
         "bytecode_sha256": hashlib.sha256(raw).hexdigest(),
         "bytecode_bytes": len(raw),
         "bytecode_version": bytecode_version,
+        "verified_bytecode_opcodes": verified_opcodes,
         "compiler_command": command,
         "compiler_exit_code": result.returncode,
     }

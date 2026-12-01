@@ -1,0 +1,112 @@
+name: Preview live HTTP smoke
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/preview-live-http-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  preview-http-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the READY Vercel Preview over public HTTPS
+        env:
+          PREVIEW_URL: https://xynx-decompile-pa3unrjj0-kynxs-projects-4e346478.vercel.app
+        run: |
+          python - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import urllib.error
+          import urllib.request
+
+          base = os.environ["PREVIEW_URL"].rstrip("/")
+
+          def request(path, body=None, content_type=None, extra_headers=None):
+              headers = dict(extra_headers or {})
+              if content_type:
+                  headers["Content-Type"] = content_type
+              req = urllib.request.Request(
+                  base + path,
+                  data=body,
+                  headers=headers,
+                  method="POST" if body is not None else "GET",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as response:
+                      return response.status, response.read()
+              except urllib.error.HTTPError as error:
+                  return error.code, error.read()
+
+          status, engine_body = request("/api/engines")
+          assert status == 200, (status, engine_body[:1000])
+          engines = json.loads(engine_body)
+          assert engines["luau_backends"]["jte"]["available"] is True, engines
+          assert engines["luau_backends"]["pumbaa"]["available"] is True, engines
+
+          unsupported = bytes([45]) + b"not-luau-bytecode"
+          encoded_unsupported = base64.b64encode(unsupported).decode("ascii")
+          status, body = request(
+              "/api/decompile",
+              json.dumps({"script": encoded_unsupported}).encode(),
+              "application/json",
+          )
+          payload = json.loads(body)
+          assert status == 422 and "version 45" in payload.get("error", ""), (status, payload)
+
+          status, body = request(
+              "/api/decompile",
+              unsupported,
+              "application/octet-stream",
+          )
+          payload = json.loads(body)
+          assert status == 422 and "version 45" in payload.get("error", ""), (status, payload)
+
+          sample = pathlib.Path(
+              "source-projects/xynx-decompiler/samples/test_hello.luauc"
+          ).read_bytes()
+          assert sample and 3 <= sample[0] <= 14, (len(sample), sample[:8])
+          digest = hashlib.sha256(sample).hexdigest()
+
+          status, raw_source = request(
+              "/luau/decompile",
+              sample,
+              "application/octet-stream",
+              {"X-Xynx-Bytecode-Length": str(len(sample))},
+          )
+          assert status == 200 and raw_source.strip(), (status, raw_source[:1000])
+
+          encoded = base64.b64encode(sample)
+          status, text_source = request("/luau/decompile", encoded, "text/plain")
+          assert status == 200 and text_source.strip(), (status, text_source[:1000])
+
+          status, api_body = request(
+              "/api/decompile",
+              json.dumps({"script": encoded.decode("ascii")}).encode(),
+              "application/json",
+          )
+          api_payload = json.loads(api_body)
+          assert status == 200 and api_payload.get("data", "").strip(), (status, api_payload)
+
+          print(json.dumps({
+              "preview": base,
+              "status": "PASS",
+              "version_45_base64_json": 422,
+              "version_45_raw_binary": 422,
+              "sample_version": sample[0],
+              "sample_bytes": len(sample),
+              "sample_sha256": digest,
+              "raw_binary": 200,
+              "base64_text": 200,
+              "base64_json_api": 200,
+              "jte_available": engines["luau_backends"]["jte"]["available"],
+              "pumbaa_available": engines["luau_backends"]["pumbaa"]["available"],
+          }, indent=2))
+          PY

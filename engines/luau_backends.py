@@ -12,6 +12,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
+from engines.semantic_naming import infer_semantic_names
+
 
 def _engine_timeout() -> int:
     try:
@@ -177,7 +179,13 @@ def decompile_luau(
         attempted = True
         try:
             source = runner(binary, bytecode)
-            return _reject_failure_text(source, engine)
+            source = _reject_failure_text(source, engine)
+            naming = (options or {}).get("naming")
+            if isinstance(naming, dict):
+                mode = str(naming.get("mode", "heuristic"))
+            else:
+                mode = "heuristic" if (options or {}).get("renamingType") == "INFER" else "raw"
+            return infer_semantic_names(source, filename=filename, mode=mode)
         except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError, ValueError) as exc:
             # Native parsers may expose malformed/truncated bytecode as ValueError.
             # Treat it as an engine failure and try the next backend instead of

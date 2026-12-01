@@ -152,6 +152,7 @@ def test_jte_error_includes_stdout_when_stderr_is_empty(monkeypatch):
         luau_backends._run_jte("/fake/jte", b"bytecode")
 
 
+
 def test_retries_secondary_engine_when_primary_returns_degraded_source(monkeypatch):
     monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
     monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
@@ -162,14 +163,20 @@ local _v1 = y
 end
 end"""
     monkeypatch.setattr(luau_backends, "_run_jte", lambda *args, **kwargs: degraded)
-    monkeypatch.setattr(luau_backends, "_run_pumbaa", lambda *args, **kwargs: """function Module:run()\n  print('ok')\nend""")
+    good = """function Module:run()
+  print('ok')
+end"""
+    monkeypatch.setattr(luau_backends, "_run_pumbaa", lambda *args, **kwargs: good)
     assert "print('ok')" in luau_backends.decompile_luau(b"bytecode")
 
 
 def test_all_engines_returning_degraded_source_is_an_explicit_failure(monkeypatch):
     monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
     monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
-    degraded = """function Module:run()\nlocal _v0 = x\nlocal _v1 = y\nend"""
+    degraded = """function Module:run()
+local _v0 = x
+local _v1 = y
+end"""
     monkeypatch.setattr(luau_backends, "_run_jte", lambda *args, **kwargs: degraded)
     monkeypatch.setattr(luau_backends, "_run_pumbaa", lambda *args, **kwargs: degraded)
     with pytest.raises(EngineExecutionError, match="degraded output"):

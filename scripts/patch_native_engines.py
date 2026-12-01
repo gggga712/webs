@@ -168,15 +168,15 @@ def patch_pumbaa(root: Path) -> None:
     replace_region(
         root / "crates/luau-core/src/parser/opmap.rs",
         "/// Roblox native bitwise operator detection.",
-        "/// Detect Roblox-specific opcodes beyond canonical 91.",
-        "/// Roblox native bitwise opcode inference is intentionally disabled.\\n"
-        "/// Operand-shape heuristics misclassified ordinary instructions in real\\n"
-        "/// client bytecode, so unknown opcodes are left unresolved rather than\\n"
-        "/// emitting fabricated bitwise expressions.\\n"
-        "fn detect_bitwise_ops(chunk: &Chunk, ctx: &mut DetectCtx) {\\n"
-        "    let _ = (chunk, ctx);\\n"
-        "}\\n\\n",
-        already_marker="    let _ = (chunk, ctx);",
+        "/// Detect Roblox-specific opcodes beyond canonical 91 (RbxExt92-95).",
+        "/// Roblox native bitwise opcode inference is intentionally disabled.\n"
+        "/// Operand-shape heuristics misclassified ordinary instructions in real\n"
+        "/// client bytecode, so unknown opcodes are left unresolved rather than\n"
+        "/// emitting fabricated bitwise expressions.\n"
+        "fn detect_bitwise_ops(chunk: &Chunk, ctx: &mut DetectCtx) {\n"
+        "    let _ = (chunk, ctx);\n"
+        "}\n\n",
+        already_marker="/// Roblox native bitwise opcode inference is intentionally disabled.",
     )
 
     lifter = root / "crates/luau-core/src/decompiler/lifter/mod.rs"

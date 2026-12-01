@@ -375,6 +375,12 @@
                 <span class="label">Anti-tamper option<br><span style="color:var(--faint);letter-spacing:.04em">Runtime integrity checks</span></span>
                 <button type="button" id="release-antitamper" aria-pressed="false">Off</button>
               </div>
+              <div class="field" id="source-transform-options">
+                <div class="label">Source transforms · separate from VM levels</div>
+                <label style="display:flex;gap:10px;align-items:center;margin-top:12px"><input id="source-minify" type="checkbox" checked> Minify whitespace and remove comments</label>
+                <label style="display:flex;gap:10px;align-items:center;margin-top:10px"><input id="source-mask-numbers" type="checkbox"> Mask numeric literals</label>
+                <p class="hint" style="text-align:left;margin-top:10px">String literals are preserved. Scope-aware identifier mangling is not enabled yet to avoid breaking Luau globals and properties.</p>
+              </div>
               <p class="hint" id="release-options-note" style="text-align:left">Levels use different constant encodings and runtime checks. Anti-tamper adds opcode-map and bytecode checks. This is best-effort, not anti-decompilation. Current native parser supports a limited Luau subset; test every output in Roblox Studio.</p>
             </div>
             <div class="row" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
@@ -382,6 +388,7 @@
               <button type="button" id="release-sample">Load sample</button>
             </div>
             <textarea id="release-source" spellcheck="false" placeholder="Paste your Luau source here…"></textarea>
+            <button type="button" id="release-transform">Apply Source Transforms</button>
             <button class="primary" id="release-build">Obfuscate</button>
             <button type="button" id="release-analyze">Check Luau Compatibility</button>
             <button type="button" id="release-benchmark">Run Anti-Skid Benchmark</button>
@@ -842,6 +849,46 @@ print(player.Name)
     if (event.ctrlKey && event.key === "Enter" && location.hash.startsWith("#/release-luau")) {
       event.preventDefault();
       if (!releaseBuild.disabled) releaseBuild.click();
+    }
+  });
+  $("release-transform").addEventListener("click", async () => {
+    if (!releaseSource.value.trim()) {
+      $("release-build-info").textContent = "Paste Luau source before transforming.";
+      return;
+    }
+    const button = $("release-transform");
+    button.disabled = true;
+    button.textContent = "Transforming…";
+    try {
+      const response = await fetch(apiUrl("/api/obfuscate/source"), {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        body: JSON.stringify({
+          source: releaseSource.value,
+          options: {
+            minify: $("source-minify").checked,
+            maskNumbers: $("source-mask-numbers").checked
+          }
+        })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || payload.error || "Source transform failed");
+      if (typeof payload.data !== "string" || !payload.data.trim()) throw new Error("Transformer returned empty output");
+      releaseOutput.value = payload.data;
+      releaseFilename = "transformed.luau";
+      releaseCopy.disabled = releaseSave.disabled = false;
+      $("release-build-info").textContent =
+        "Source transform complete · " + payload.stats.commentsRemoved + " comments removed · " +
+        payload.stats.numbersMasked + " numbers masked";
+      $("release-status").textContent = "Source transform successful";
+      $("release-status").className = "status ok";
+    } catch (error) {
+      $("release-build-info").textContent = error.message;
+      $("release-status").textContent = "Transform failed";
+      $("release-status").className = "status err";
+    } finally {
+      button.disabled = false;
+      button.textContent = "Apply Source Transforms";
     }
   });
   releaseBuild.addEventListener("click", async () => {

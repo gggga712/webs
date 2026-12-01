@@ -35,7 +35,7 @@ def _command_template() -> list[str]:
             raise ReleaseLuauError("RELEASE_LUAU_COMMAND must include {input}, {output}, and {seed}")
         return parts
     binary = _binary_path()
-    return [str(binary), "--input", "{input}", "--output", "{output}", "--seed", "{seed}"] if binary else []
+    return [str(binary), "--input", "{input}", "--output", "{output}", "--seed", "{seed}", "--level", "{level}", "--anti-tamper", "{anti_tamper}"] if binary else []
 
 def release_luau_status() -> dict[str, object]:
     try:
@@ -44,12 +44,14 @@ def release_luau_status() -> dict[str, object]:
         error = None if available else "C++17 ReleaseLuau binary was not bundled; rebuild the Python package with a C++ compiler."
     except ReleaseLuauError as exc:
         available, error = False, str(exc)
-    return {"available": available, "engine": "ReleaseLuau C++ VM v1", "perBuildRandomization": available,
+    return {"available": available, "engine": "ReleaseLuau C++ VM v1", "perBuildRandomization": available, "obfuscationLevels": [1, 2, 3, 4], "antiTamper": available,
             "configuration": "RELEASE_LUAU_COMMAND" if os.getenv("RELEASE_LUAU_COMMAND") else "bundled-native-binary",
             "error": error, "supportedSubset": ["local assignments", "arithmetic", "comparisons", "concatenation",
             "function calls", "return", "numbers", "strings", "booleans", "nil"]}
 
-def obfuscate_luau_source(source: str, *, filename: str = "script.luau") -> tuple[str, str]:
+def obfuscate_luau_source(source: str, *, filename: str = "script.luau", level: int = 1, anti_tamper: bool = False) -> tuple[str, str]:
+    if not isinstance(level, int) or isinstance(level, bool) or level not in (1, 2, 3, 4): raise ReleaseLuauError("Obfuscation level must be between 1 and 4")
+    if not isinstance(anti_tamper, bool): raise ReleaseLuauError("anti_tamper must be a boolean")
     if not isinstance(source, str) or not source.strip(): raise ReleaseLuauError("Enter Luau source code first")
     encoded = source.encode("utf-8")
     if len(encoded) > MAX_SOURCE_BYTES: raise ReleaseLuauError("Source exceeds the 1 MB obfuscation limit")
@@ -60,7 +62,7 @@ def obfuscate_luau_source(source: str, *, filename: str = "script.luau") -> tupl
     with tempfile.TemporaryDirectory(prefix="xynx-release-luau-") as temp:
         input_path, output_path = Path(temp)/"input.luau", Path(temp)/"output.luau"
         input_path.write_bytes(encoded)
-        replacements = {"{input}":str(input_path),"{output}":str(output_path),"{seed}":seed,"{filename}":Path(filename).name}
+        replacements = {"{input}":str(input_path),"{output}":str(output_path),"{seed}":seed,"{filename}":Path(filename).name,"{level}":str(level),"{anti_tamper}":"1" if anti_tamper else "0"}
         argv = []
         for part in template:
             for token,value in replacements.items(): part = part.replace(token,value)

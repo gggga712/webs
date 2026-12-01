@@ -142,6 +142,12 @@
   select { min-height: 42px; cursor: pointer; }
   textarea { min-height: 120px; resize: vertical; line-height: 1.55; }
   .field select { margin-top: 8px; }
+  .level-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .level-grid button { min-height: 42px; padding: 10px 8px; letter-spacing: .12em; }
+  .level-grid button[aria-pressed="true"] { border-color: var(--red); color: var(--red-hi); background: #16090d; box-shadow: inset 0 -2px var(--red); }
+  .level-description { min-height: 34px; color: var(--dim); font-size: 11px; line-height: 1.55; }
+  .protection-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); padding: 12px 14px; }
+  .protection-row .label { line-height: 1.5; }
   .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line-hi); }
   .mode-tabs button { border: 0; border-right: 1px solid var(--line-hi); padding: 11px 6px; font-size: 10px; }
   .mode-tabs button:last-child { border-right: 0; }
@@ -356,12 +362,30 @@
             <p class="hint" style="text-align:left">Compile a Luau script into a per-build randomized VM.</p>
             <p class="hint" style="text-align:left">Every run is a fresh build with a different VM layout, which makes the script much harder to read and devirtualize.</p>
             <p class="hint" style="text-align:left"><strong>Luau</strong><br>What it does: it makes a script much harder to read and devirtualize by compiling it to a per-build randomized VM. It is not unbreakable, and the obfuscated script still contains the key it needs to run — so don't use it to hide secrets, and test the output before you ship it.</p>
+            <div class="field" id="release-protection-options">
+              <div class="label">Obfuscation level</div>
+              <div class="level-grid" role="group" aria-label="Obfuscation level">
+                <button type="button" data-obfuscation-level="1" aria-pressed="true">Level 1 · Basic</button>
+                <button type="button" data-obfuscation-level="2" aria-pressed="false">Level 2 · Advanced</button>
+                <button type="button" data-obfuscation-level="3" aria-pressed="false">Level 3 · Strong</button>
+                <button type="button" data-obfuscation-level="4" aria-pressed="false">Level 4 · Maximum</button>
+              </div>
+              <p class="level-description" id="release-level-description">Level 1 · randomized VM opcodes and single-key string encoding.</p>
+              <div class="protection-row">
+                <span class="label">Anti-tamper option<br><span style="color:var(--faint);letter-spacing:.04em">Runtime integrity checks</span></span>
+                <button type="button" id="release-antitamper" aria-pressed="false">Off</button>
+              </div>
+              <p class="hint" id="release-options-note" style="text-align:left">Levels use different constant encodings and runtime checks. Anti-tamper adds opcode-map and bytecode checks. This is best-effort, not anti-decompilation. Current native parser supports a limited Luau subset; test every output in Roblox Studio.</p>
+            </div>
             <div class="row" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
               <label class="label" for="release-source">Luau source</label>
               <button type="button" id="release-sample">Load sample</button>
             </div>
             <textarea id="release-source" spellcheck="false" placeholder="Paste your Luau source here…"></textarea>
             <button class="primary" id="release-build">Obfuscate</button>
+            <button type="button" id="release-analyze">Check Luau Compatibility</button>
+            <button type="button" id="release-benchmark">Run Anti-Skid Benchmark</button>
+            <pre id="release-benchmark-result" class="block" aria-live="polite">Benchmark compares static leakage and integrity guards across all 4 levels. It does not run a Roblox runtime.</pre>
             <p class="hint">or press <kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
             <p class="hint" id="release-build-info">Requires the ReleaseLuau VM engine to be configured by the server.</p>
           </div>
@@ -772,6 +796,23 @@
   const releaseSource = $("release-source"), releaseOutput = $("release-output");
   const releaseBuild = $("release-build"), releaseCopy = $("release-copy"), releaseSave = $("release-save");
   let releaseFilename = "obfuscated.luau";
+  const releaseLevelDescriptions = {
+    "1": "Level 1 · randomized opcode map and single-key XOR string encoding.",
+    "2": "Level 2 · per-character randomized XOR keys plus opcode-map integrity checks.",
+    "3": "Level 3 · shuffled per-character key pairs plus bytecode checksum.",
+    "4": "Level 4 · Level 3 encoding plus runtime dependency checks and anti-tamper guards."
+  };
+  document.querySelectorAll("[data-obfuscation-level]").forEach(button => {
+    button.addEventListener("click", () => {
+      document.querySelectorAll("[data-obfuscation-level]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+      $("release-level-description").textContent = releaseLevelDescriptions[button.dataset.obfuscationLevel];
+    });
+  });
+  $("release-antitamper").addEventListener("click", () => {
+    const enabled = $("release-antitamper").getAttribute("aria-pressed") !== "true";
+    $("release-antitamper").setAttribute("aria-pressed", String(enabled));
+    $("release-antitamper").textContent = enabled ? "On" : "Off";
+  });
   async function refreshReleaseStatus() {
     try {
       const response = await fetch(apiUrl("/api/engines"));
@@ -789,15 +830,10 @@
   }
   refreshReleaseStatus();
   $("release-sample").addEventListener("click", () => {
-    releaseSource.value = `-- Xynx Obfuscator sample
+    releaseSource.value = `-- Xynx Obfuscator sample (supported subset)
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
-
-local function greet(name)
-    return "Hello, " .. name
-end
-
-print(greet(player and player.Name or "Roblox"))
+print(player.Name)
 `;
     releaseSource.focus();
     $("release-build-info").textContent = "Sample loaded. Review or edit it, then press Obfuscate.";
@@ -820,7 +856,7 @@ print(greet(player and player.Name or "Roblox"))
       const response = await fetch(apiUrl("/api/obfuscate"), {
         method: "POST",
         headers: {"Content-Type":"application/json", "Accept":"application/json"},
-        body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
+        body: JSON.stringify({source: releaseSource.value, filename: "script.luau", level: Number(document.querySelector('[data-obfuscation-level][aria-pressed="true"]')?.dataset.obfuscationLevel || 1), anti_tamper: $("release-antitamper").getAttribute("aria-pressed") === "true"})
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail || payload.error || "ReleaseLuau build failed");
@@ -838,6 +874,62 @@ print(greet(player and player.Name or "Roblox"))
     } finally {
       releaseBuild.disabled = false;
       releaseBuild.textContent = "Obfuscate";
+    }
+  });
+  $("release-analyze").addEventListener("click", async () => {
+    if (!releaseSource.value.trim()) {
+      $("release-build-info").textContent = "Paste Luau source before checking compatibility.";
+      return;
+    }
+    const button = $("release-analyze");
+    const report = $("release-benchmark-result");
+    button.disabled = true;
+    button.textContent = "Checking…";
+    report.textContent = "Checking for syntax outside the current native compiler subset…";
+    try {
+      const response = await fetch(apiUrl("/api/obfuscate/analyze"), {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || payload.error || "Compatibility check failed");
+      report.textContent = JSON.stringify(payload.analysis, null, 2);
+      $("release-build-info").textContent = payload.analysis.status === "within_known_subset"
+        ? "Preflight passed · still validate the generated script in Roblox Studio"
+        : "Potentially unsupported syntax found · see the report before building";
+    } catch (error) {
+      report.textContent = "Compatibility check failed: " + error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Check Luau Compatibility";
+    }
+  });
+  $("release-benchmark").addEventListener("click", async () => {
+    if (!releaseSource.value.trim()) {
+      $("release-build-info").textContent = "Paste Luau source before running the benchmark.";
+      return;
+    }
+    const button = $("release-benchmark");
+    const report = $("release-benchmark-result");
+    button.disabled = true;
+    button.textContent = "Testing 8 configurations…";
+    report.textContent = "Building levels 1–4 with Anti-tamper off and on…";
+    try {
+      const response = await fetch(apiUrl("/api/obfuscate/benchmark"), {
+        method: "POST",
+        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        body: JSON.stringify({source: releaseSource.value, filename: "benchmark.luau"})
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || payload.error || "Benchmark failed");
+      report.textContent = JSON.stringify(payload, null, 2);
+      $("release-build-info").textContent = "Benchmark completed · 8 configurations checked · static heuristics only";
+    } catch (error) {
+      report.textContent = "Benchmark failed: " + error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Run Anti-Skid Benchmark";
     }
   });
   releaseCopy.addEventListener("click", () => copyText(releaseOutput.value, ok => {

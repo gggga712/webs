@@ -35,6 +35,7 @@ from engines.luau_backends import (
 )
 from cleaner import offline_clean
 from engines.release_luau import ReleaseLuauUnavailable, ReleaseLuauError, obfuscate_luau_source, release_luau_status
+from engines.luau_compatibility import analyze_luau_compatibility
 
 VERSION = "7.3.1"
 logger = logging.getLogger("xynx.api")
@@ -277,6 +278,8 @@ class ObfuscateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: str = Field(min_length=1, max_length=1_000_000)
     filename: str = Field(default="script.luau", max_length=128)
+    level: int = Field(default=1, ge=1, le=4)
+    anti_tamper: bool = False
 
 
 class BytecodeInput(BaseModel):
@@ -776,7 +779,8 @@ async def api_obfuscate(request: Request):
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
     try:
         output, build_id = await asyncio.to_thread(
-            obfuscate_luau_source, payload.source, filename=payload.filename
+            obfuscate_luau_source, payload.source, filename=payload.filename,
+            level=payload.level, anti_tamper=payload.anti_tamper
         )
     except ReleaseLuauUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
@@ -790,6 +794,37 @@ async def api_obfuscate(request: Request):
         "buildId": build_id,
         "engine": "ReleaseLuau",
     })
+
+
+@app.post("/api/obfuscate/analyze")
+async def api_obfuscation_analyze(request: Request):
+    """Heuristic preflight for syntax outside the current ReleaseLuau subset."""
+    raw = await _read_limited(request)
+    try:
+        payload = ObfuscateRequest.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
+    report = analyze_luau_compatibility(payload.source)
+    return JSONResponse({"ok": True, "analysis": report})
+
+
+@app.post("/api/obfuscate/benchmark")
+async def api_obfuscation_benchmark(request: Request):
+    raw = await _read_limited(request)
+    try:
+        payload = ObfuscateRequest.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
+    try:
+        from engines.obfuscation_benchmark import run_obfuscation_benchmark
+        report = await asyncio.to_thread(
+            run_obfuscation_benchmark, payload.source, payload.filename
+        )
+    except ReleaseLuauUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ReleaseLuauError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return JSONResponse(report)
 
 
 @app.post("/upload")

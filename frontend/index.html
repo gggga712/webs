@@ -379,6 +379,7 @@
                 <div class="label">Source transforms · separate from VM levels</div>
                 <label style="display:flex;gap:10px;align-items:center;margin-top:12px"><input id="source-minify" type="checkbox" checked> Minify whitespace and remove comments</label>
                 <label style="display:flex;gap:10px;align-items:center;margin-top:10px"><input id="source-mask-numbers" type="checkbox"> Mask numeric literals</label>
+                <label style="display:flex;gap:10px;align-items:center;margin-top:10px"><input id="source-encode-strings" type="checkbox"> Encode simple strings with string.char</label>
                 <p class="hint" style="text-align:left;margin-top:10px">String literals are preserved. Scope-aware identifier mangling is not enabled yet to avoid breaking Luau globals and properties.</p>
               </div>
               <p class="hint" id="release-options-note" style="text-align:left">Levels use different constant encodings and runtime checks. Anti-tamper adds opcode-map and bytecode checks. This is best-effort, not anti-decompilation. Current native parser supports a limited Luau subset; test every output in Roblox Studio.</p>
@@ -867,7 +868,8 @@ print(player.Name)
           source: releaseSource.value,
           options: {
             minify: $("source-minify").checked,
-            maskNumbers: $("source-mask-numbers").checked
+            maskNumbers: $("source-mask-numbers").checked,
+            encodeStrings: $("source-encode-strings").checked
           }
         })
       });
@@ -879,7 +881,7 @@ print(player.Name)
       releaseCopy.disabled = releaseSave.disabled = false;
       $("release-build-info").textContent =
         "Source transform complete · " + payload.stats.commentsRemoved + " comments removed · " +
-        payload.stats.numbersMasked + " numbers masked";
+        payload.stats.numbersMasked + " numbers masked · " + payload.stats.stringsEncoded + " strings encoded";
       $("release-status").textContent = "Source transform successful";
       $("release-status").className = "status ok";
     } catch (error) {

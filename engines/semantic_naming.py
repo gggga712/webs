@@ -255,6 +255,27 @@ def _rename_generated_local_aliases(source: str) -> str:
         (match.group("name"), match.group("service"))
         for match in service.finditer(source)
     ]
+    # Decompiled control-flow often splits a local's declaration from its
+    # value assignment (for example: local _v3; if player then _v3 = player.Character
+    # else _v3 = nil end). Infer only a single unambiguous known property source.
+    for declaration in re.finditer(r"(?m)^\\s*local\\s+(_v[0-9]+)\\s*(?:--.*)?$", source):
+        old = declaration.group(1)
+        if len(re.findall(rf"(?m)^\\s*local\\s+{re.escape(old)}\\b", source)) != 1:
+            continue
+        for property_name, inferred in (
+            ("LocalPlayer", "localPlayer"),
+            ("Character", "character"),
+            ("FindFirstChildOfClass", "findFirstChildOfClass"),
+            ("engineInterface", "engineInterface"),
+        ):
+            assignments = re.findall(
+                rf"(?m)^\\s*{re.escape(old)}\\s*=\\s*_[A-Za-z0-9_]+\\.{property_name}\\b",
+                source,
+            )
+            if len(assignments) == 1:
+                candidates.append((old, inferred))
+                break
+
     alias_patterns = (
         (re.compile(r"(?m)^\s*local\s+(_v[0-9]+)\s*=\s*_[A-Za-z0-9_]+\.LocalPlayer\s*;?\s*$"), "localPlayer"),
         (re.compile(r"(?m)^\s*local\s+(_v[0-9]+)\s*=\s*_[A-Za-z0-9_]+\.Character\s*;?\s*$"), "character"),

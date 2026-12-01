@@ -158,17 +158,6 @@ def decompile_luau(
     options: dict[str, Any] | None = None,
 ) -> str:
     """Recover source with a native engine; never substitute diagnostic output."""
-    # Luau bytecode stores its format version in the first byte. Validate the
-    # supported range before invoking native tools so malformed/foreign input
-    # is reported as a client error rather than a misleading engine failure.
-    if not bytecode:
-        raise ValueError("empty Luau bytecode")
-    bytecode_version = bytecode[0]
-    if not 3 <= bytecode_version <= 14:
-        raise ValueError(
-            f"unsupported Luau bytecode version {bytecode_version} (supported: 3-14)"
-        )
-
     binaries: dict[str, tuple[str | None, Callable[[str, bytes], str]]] = {
         "jte": (_resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler"), _run_jte),
         "pumbaa": (_resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler"), _run_pumbaa),

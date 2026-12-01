@@ -59,6 +59,27 @@ def test_api_decompile_invalid_base64_uses_error_envelope():
     assert "detail" not in response.json()
 
 
+def test_api_decompile_rejects_unsupported_luau_bytecode_version_before_native_engine():
+    unsupported = base64.b64encode(bytes([45]) + b"not-luau-bytecode").decode("ascii")
+    response = client.post("/api/decompile", json={"script": unsupported})
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": "Invalid or unsupported bytecode: unsupported Luau bytecode version 45 (supported: 3-14)"
+    }
+
+
+def test_api_decompile_rejects_raw_binary_luau_version_45_before_native_engine():
+    response = client.post(
+        "/api/decompile",
+        content=bytes([45]) + b"not-luau-bytecode",
+        headers={"content-type": "application/octet-stream"},
+    )
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": "Invalid or unsupported bytecode: unsupported Luau bytecode version 45 (supported: 3-14)"
+    }
+
+
 def test_api_decompile_rejects_non_object_options():
     response = client.post("/api/decompile", json={"script": encoded_sample(), "options": []})
     assert response.status_code == 400
@@ -263,3 +284,77 @@ def test_release_luau_api_reports_missing_native_binary(monkeypatch):
     response = client.post("/api/obfuscate", json={"source": "print('hello')"})
     assert response.status_code == 503
     assert "C++17" in response.json()["detail"]
+
+
+def test_luau_raw_binary_transport_preserves_every_byte(monkeypatch):
+    captured = {}
+    payload = bytes([14, 0x00, 0xFF, 0x81, 0x7F, 0x0A])
+
+    def fake_decompile(data, filename=None, options=None):
+        captured["data"] = data
+        return "-- raw binary accepted"
+
+    monkeypatch.setattr(main, "hybrid_luau_decompile", fake_decompile)
+    response = client.post(
+        "/luau/decompile",
+        content=payload,
+        headers={
+            "content-type": "application/octet-stream",
+            "x-xynx-bytecode-length": str(len(payload)),
+        },
+    )
+    assert response.status_code == 200
+    assert response.text == "-- raw binary accepted"
+    assert captured["data"] == payload
+
+
+def test_luau_base64_transport_decodes_to_identical_bytes(monkeypatch):
+    captured = {}
+    payload = bytes([14, 0x00, 0xFF, 0x81, 0x7F, 0x0A])
+
+    def fake_decompile(data, filename=None, options=None):
+        captured["data"] = data
+        return "-- base64 accepted"
+
+    monkeypatch.setattr(main, "hybrid_luau_decompile", fake_decompile)
+    response = client.post(
+        "/luau/decompile",
+        content=base64.b64encode(payload),
+        headers={"content-type": "text/plain"},
+    )
+    assert response.status_code == 200
+    assert response.text == "-- base64 accepted"
+    assert captured["data"] == payload
+
+
+def test_luau_raw_binary_transport_rejects_wrong_declared_length():
+    payload = bytes([14, 0x00, 0xFF, 0x81, 0x7F])
+    response = client.post(
+        "/luau/decompile",
+        content=payload,
+        headers={
+            "content-type": "application/octet-stream",
+            "x-xynx-bytecode-length": str(len(payload) + 1),
+        },
+    )
+    assert response.status_code == 400
+    assert "Byte length mismatch" in response.json()["detail"]
+
+
+def test_api_accepts_luau_bytecode_version_14(monkeypatch):
+    captured = {}
+    payload = bytes([14, 0x00, 0xFF, 0x81, 0x7F, 0x0A])
+
+    def fake_decompile(data, filename=None, options=None):
+        captured["data"] = data
+        return "-- v14 accepted"
+
+    monkeypatch.setattr(main, "hybrid_luau_decompile", fake_decompile)
+    response = client.post(
+        "/api/decompile",
+        content=payload,
+        headers={"content-type": "application/octet-stream"},
+    )
+    assert response.status_code == 200
+    assert response.json()["data"] == "-- v14 accepted"
+    assert captured["data"] == payload

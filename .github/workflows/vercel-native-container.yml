@@ -8,6 +8,7 @@ on:
       - "backend/**"
       - "engines/**"
       - "requirements.txt"
+      - "source-projects/xynx-decompiler/samples/test_hello.luauc"
       - ".github/workflows/vercel-native-container.yml"
   workflow_dispatch:
 
@@ -26,7 +27,7 @@ jobs:
         run: |
           docker run -d --rm --name xynx-native -p 8080:80 \
             -e RATE_LIMIT_PER_MIN=0 xynx-vercel-native:ci
-      - name: Wait for health endpoint and verify native engines
+      - name: Verify health, engines, HTTP 422, raw binary and Base64 transports
         run: |
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:8080/health >/tmp/health.json; then
@@ -38,11 +39,93 @@ jobs:
           curl --fail --silent http://127.0.0.1:8080/api/engines >/tmp/engines.json
           cat /tmp/engines.json
           python - <<'PY'
+          import base64
+          import hashlib
           import json
-          data = json.load(open("/tmp/engines.json", encoding="utf-8"))
-          assert data["luau_backends"]["jte"]["available"] is True, data
-          assert data["luau_backends"]["pumbaa"]["available"] is True, data
-          assert data["release_luau"]["available"] is True, data
+          import pathlib
+          import urllib.error
+          import urllib.request
+
+          BASE = "http://127.0.0.1:8080"
+
+          def post(path, body, content_type, extra_headers=None):
+              headers = {"Content-Type": content_type, **(extra_headers or {})}
+              request = urllib.request.Request(BASE + path, data=body, headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      return response.status, response.headers, response.read()
+              except urllib.error.HTTPError as error:
+                  return error.code, error.headers, error.read()
+
+          engines = json.loads(pathlib.Path("/tmp/engines.json").read_text(encoding="utf-8"))
+          assert engines["luau_backends"]["jte"]["available"] is True, engines
+          assert engines["luau_backends"]["pumbaa"]["available"] is True, engines
+          assert engines["release_luau"]["available"] is True, engines
+
+          # Unsupported Luau header version must fail before native execution.
+          invalid = base64.b64encode(bytes([45]) + b"not-luau-bytecode").decode("ascii")
+          v45_status, _, body = post(
+              "/api/decompile",
+              json.dumps({"script": invalid}).encode("utf-8"),
+              "application/json",
+          )
+          payload = json.loads(body)
+          assert v45_status == 422, (v45_status, payload)
+          assert "version 45" in payload.get("error", ""), payload
+
+          raw_invalid = bytes([45]) + b"not-luau-bytecode"
+          v45_raw_status, _, raw_error = post(
+              "/api/decompile",
+              raw_invalid,
+              "application/octet-stream",
+          )
+          raw_payload = json.loads(raw_error)
+          assert v45_raw_status == 422, (v45_raw_status, raw_payload)
+          assert "version 45" in raw_payload.get("error", ""), raw_payload
+
+          # Use a checked-in Luau bytecode file so both transports exercise the
+          # actual native engines in the running container, not mocked functions.
+          bytecode = pathlib.Path(
+              "source-projects/xynx-decompiler/samples/test_hello.luauc"
+          ).read_bytes()
+          assert bytecode and 3 <= bytecode[0] <= 14, (len(bytecode), bytecode[:8])
+          expected_length = str(len(bytecode))
+          expected_sha = hashlib.sha256(bytecode).hexdigest()
+
+          status, _, raw_source = post(
+              "/luau/decompile",
+              bytecode,
+              "application/octet-stream",
+              {"X-Xynx-Bytecode-Length": expected_length},
+          )
+          assert status == 200 and raw_source.strip(), (status, raw_source[:1000])
+
+          encoded = base64.b64encode(bytecode)
+          status, _, b64_source = post("/luau/decompile", encoded, "text/plain")
+          assert status == 200 and b64_source.strip(), (status, b64_source[:1000])
+
+          # The JSON API's Base64 envelope is checked against the same bytes.
+          status, _, json_source = post(
+              "/api/decompile",
+              json.dumps({"script": encoded.decode("ascii")}).encode("utf-8"),
+              "application/json",
+          )
+          api_payload = json.loads(json_source)
+          assert status == 200 and isinstance(api_payload.get("data"), str) and api_payload["data"].strip(), (
+              status, api_payload
+          )
+
+          print(json.dumps({
+              "status": "PASS",
+              "bytecode_bytes": len(bytecode),
+              "bytecode_version": bytecode[0],
+              "sha256": expected_sha,
+              "raw_binary": "PASS",
+              "base64_text": "PASS",
+              "base64_json_api": "PASS",
+              "unsupported_version_45_base64_http": v45_status,
+              "unsupported_version_45_raw_http": v45_raw_status,
+          }, indent=2))
           PY
       - name: Stop container
         if: always()

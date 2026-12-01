@@ -42,17 +42,25 @@ jobs:
           echo "/tmp/luau/build" >> "$GITHUB_PATH"
           /tmp/luau/build/luau-compile --help
 
-      - name: Build pinned JTE engine
+      - name: Checkout pinned engines and apply native Rust fixes
         run: |
           git clone https://github.com/jte/lua-decompiler.git /tmp/jte
           git -C /tmp/jte checkout feef0240126d8b0e34db0dff4c63608ccb2aa265
+          git clone https://github.com/PumbaaDev/luau-decompiler.git /tmp/pumbaa
+          git -C /tmp/pumbaa checkout ee07098c31e11601a9ca434bc12932a4ded65f7b
+          python scripts/patch_native_engines.py --jte /tmp/jte --pumbaa /tmp/pumbaa
+
+      - name: Build pinned JTE engine (warnings are errors)
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
           cargo build --manifest-path /tmp/jte/Cargo.toml --release -p cli --bin cli
           echo "XYNX_JTE_DECOMPILER_BIN=/tmp/jte/target/release/cli" >> "$GITHUB_ENV"
 
-      - name: Build pinned Pumbaa Luau engine
+      - name: Build pinned Pumbaa Luau engine (warnings are errors)
+        env:
+          RUSTFLAGS: -D warnings
         run: |
-          git clone https://github.com/PumbaaDev/luau-decompiler.git /tmp/pumbaa
-          git -C /tmp/pumbaa checkout ee07098c31e11601a9ca434bc12932a4ded65f7b
           cargo build --manifest-path /tmp/pumbaa/Cargo.toml --release -p luau-cli --bin luau-decompiler
           echo "XYNX_PUMBAA_DECOMPILER_BIN=/tmp/pumbaa/target/release/luau-decompiler" >> "$GITHUB_ENV"
 

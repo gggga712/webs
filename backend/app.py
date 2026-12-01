@@ -500,22 +500,42 @@ def _effective_dialect(data: bytes, requested: str) -> str:
     return requested
 
 
+def _validate_luau_bytecode_version(data: bytes) -> None:
+    """Reject unsupported Luau bytecode versions before native engine execution."""
+    if not data:
+        raise HTTPException(status_code=422, detail="Invalid or unsupported bytecode: empty Luau bytecode")
+    version = data[0]
+    if not 3 <= version <= 14:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid or unsupported bytecode: unsupported Luau bytecode version {version} (supported: 3-14)",
+        )
+
+
+def _looks_like_luau_source_text(data: bytes) -> bool:
+    sample = data.lstrip().lower()
+    return sample.startswith((
+        b"return ", b"local ", b"function ", b"if ", b"for ",
+        b"while ", b"repeat ", b"do ", b"--",
+    ))
+
+
 async def _decompile_route(request: Request, output: str, forced_dialect: str | None = None):
     data, dialect, options, filename, is_json, options_present = await _extract_input(request, forced_dialect)
     dialect = _effective_dialect(data, dialect)
+    if dialect == "luau" and forced_dialect == "luau" and _looks_like_luau_source_text(data):
+        raise HTTPException(
+            status_code=422,
+            detail="Received Luau source text, not compiled bytecode (or an invalid bytecode header). Compile it with ReleaseLuau before decompiling.",
+        )
+    if output == "api" and dialect == "luau":
+        _validate_luau_bytecode_version(data)
     if output == "api":
         options = _normalize_xynx_options(options)
         return await _api_decompile_queued(request, data, dialect, options, filename)
     if filename:
         options = {**options, "filename": filename}
     if dialect == "luau":
-        # Plain Luau source text is not bytecode. Give callers the right tool
-        # instead of passing source through the bytecode engine and reporting 503.
-        if forced_dialect == "luau" and (not data or data[0] > 14):
-            raise HTTPException(
-                status_code=422,
-                detail="Received Luau source text, not compiled bytecode (or an invalid bytecode header). Compile it with ReleaseLuau before decompiling.",
-            )
         try:
             source = hybrid_luau_decompile(data, filename=filename, options=options)
         except ValueError as exc:

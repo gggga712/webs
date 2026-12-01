@@ -97,6 +97,20 @@ def verify_semantics(fixture: dict, recovered_source: str) -> dict:
     }
 
 
+def validate_required_engine_results(fixture_specs: list[dict], result_rows: list[dict]) -> list[str]:
+    """Fail the regression run when a fixture's explicitly required engine fails."""
+    failures: list[str] = []
+    for spec, row in zip(fixture_specs, result_rows):
+        for engine in spec.get("required_engines", []):
+            result = row.get("results", {}).get(engine)
+            if not result or result.get("status") != "ok":
+                failures.append(f"{spec['id']}: required engine {engine} did not return valid source")
+                continue
+            if spec.get("require_semantic_pass") and result.get("semantic", {}).get("status") != "semantic_pass":
+                failures.append(f"{spec['id']}: required engine {engine} failed semantic round-trip")
+    return failures
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
@@ -138,6 +152,9 @@ def main() -> int:
             if fixture["dialect"] != "luau" and engine != "jte":
                 row["results"][engine] = {"status": "unsupported_engine"}
                 continue
+            if fixture["dialect"] == "luau" and fixture.get("bytecode_version", 0) > 9 and engine == "pumbaa":
+                row["results"][engine] = {"status": "unsupported_engine"}
+                continue
             try:
                 source, elapsed, stderr = run_engine(engine, binary, bytecode, args.timeout)
                 missing = [m for m in fixture.get("required_source_markers", []) if m not in source]
@@ -169,6 +186,11 @@ def main() -> int:
         report["summary"][engine]["semantic_mismatch"] = sum(
             r["results"].get(engine, {}).get("semantic", {}).get("status") == "semantic_mismatch"
             for r in report["results"])
+    required_failures = validate_required_engine_results(manifest["fixtures"], report["results"])
+    if required_failures:
+        print("Required native engine checks failed:")
+        for failure in required_failures:
+            print(f" - {failure}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(report["summary"], indent=2))
@@ -179,7 +201,7 @@ def main() -> int:
         result.get("semantic", {}).get("status") == "semantic_mismatch"
         for row in report["results"] for result in row["results"].values()
     )
-    return 2 if incomplete else (1 if semantic_failures else 0)
+    return 2 if incomplete else (1 if semantic_failures or required_failures else 0)
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -7,7 +7,7 @@
 -- Raw bytecode is sent as application/octet-stream; no Base64 conversion.
 
 local ENV = (getgenv and getgenv()) or _G
-local API_URL = ENV.XYNX_API_URL
+local API_URL = ENV.XYNX_API_URL or "https://xynxdecompile.vercel.app/api/decompile"
 
 local httpRequest = request or http_request
 local getBytecode = getscriptbytecode
@@ -57,10 +57,6 @@ local function releaseGate()
 end
 
 local function sendWithRetry(bytecode)
-    if type(API_URL) ~= "string" or API_URL == "" then
-        error("Xynx: native API URL is not configured. Set getgenv().XYNX_API_URL to your Railway/Docker native decompiler endpoint; the Vercel Python deployment cannot recover Luau source by itself.")
-    end
-
     acquireGate()
 
     local ok, result = pcall(function()

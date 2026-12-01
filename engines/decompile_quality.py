@@ -1,23 +1,17 @@
-"""Heuristics for detecting obviously degraded native Luau decompiler output.
-
-These checks do not prove semantic correctness. They are used only to decide
-whether trying another installed backend is worthwhile.
-"""
+"""Heuristics for detecting obviously degraded native Luau decompiler output."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, asdict
-
+from dataclasses import asdict, dataclass
 
 _EMPTY_IF = re.compile(r"\bif\b[^\n]*?\bthen\s*end\b", re.IGNORECASE)
-_EMPTY_FUNCTION = re.compile(
-    r"\bfunction\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)\s*end\b",
-    re.MULTILINE,
-)
-_EMPTY_LOOP = re.compile(r"\b(?:while\b[^\n]*?\bdo|for\b[^\n]*?\bdo)\s*end\b", re.MULTILINE)
+_EMPTY_FUNCTION = re.compile(r"\bfunction\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)\s*end\b")
+_EMPTY_LOOP = re.compile(r"\b(?:while\b[^\n]*?\bdo|for\b[^\n]*?\bdo)\s*end\b")
 _GENERATED_LOCAL = re.compile(r"\blocal\s+(_[tv]\d+)\b")
 _GENERATED_REF = re.compile(r"\b_[tv]\d+\b")
 _FUNCTION = re.compile(r"\bfunction\b")
+_FUNCTION_START = re.compile(r"(?m)^\s*function\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)")
+_CALL = re.compile(r"(?<![\w.])[A-Za-z_][A-Za-z0-9_]*\s*\(")
 
 
 @dataclass(frozen=True)
@@ -28,6 +22,7 @@ class SourceQuality:
     generated_local_names: int
     generated_name_references: int
     function_count: int
+    stub_functions: int
     score: int
     warnings: tuple[str, ...]
 
@@ -38,7 +33,7 @@ class SourceQuality:
 
 
 def assess_source_quality(source: str) -> SourceQuality:
-    """Return deterministic degradation indicators without rewriting source."""
+    """Report source degradation indicators; this is not a semantic proof."""
     if not isinstance(source, str):
         source = ""
     empty_if = len(_EMPTY_IF.findall(source))
@@ -47,15 +42,17 @@ def assess_source_quality(source: str) -> SourceQuality:
     generated_locals = len(set(_GENERATED_LOCAL.findall(source)))
     generated_refs = len(set(_GENERATED_REF.findall(source)))
     function_count = len(_FUNCTION.findall(source))
+
+    # A function with several generated aliases but no calls or meaningful
+    # control/return statements is a strong symptom of lost instruction bodies.
     stub_functions = 0
     starts = list(_FUNCTION_START.finditer(source))
     for index, match in enumerate(starts):
         end = starts[index + 1].start() if index + 1 < len(starts) else len(source)
         body = source[match.end():end]
-        body = re.sub(r"(?m)^\\s*end\\s*$", "", body)
-        local_lines = len(re.findall(r"(?m)^\\s*local\\s+", body))
+        local_lines = len(re.findall(r"(?m)^\s*local\s+", body))
         calls = len(_CALL.findall(body))
-        control = len(re.findall(r"\\b(?:if|for|while|repeat|return)\\b", body))
+        control = len(re.findall(r"\b(?:if|for|while|repeat|return)\b", body))
         if local_lines >= 2 and calls == 0 and control <= 1:
             stub_functions += 1
 
@@ -68,9 +65,9 @@ def assess_source_quality(source: str) -> SourceQuality:
         warnings.append("empty loop bodies detected")
     if generated_refs >= 5:
         warnings.append("many generated temporary identifiers remain")
+    if stub_functions:
+        warnings.append("function bodies contain only temporary aliases and no calls")
 
-    # Empty control-flow regions are strong indicators of lost instructions.
-    # Generated names are a weaker signal and never trigger a hard failure alone.
     score = empty_if * 4 + empty_functions * 6 + empty_loops * 4 + stub_functions * 5
     if generated_refs >= 5:
         score += min(5, generated_refs - 4)
@@ -84,16 +81,18 @@ def assess_source_quality(source: str) -> SourceQuality:
         generated_local_names=generated_locals,
         generated_name_references=generated_refs,
         function_count=function_count,
+        stub_functions=stub_functions,
         score=score,
         warnings=tuple(warnings),
     )
 
 
 def is_suspicious_source(source: str) -> bool:
-    """True only for output with high-confidence signs of missing code."""
+    """Reject only strong signs of lost source, not generated names alone."""
     quality = assess_source_quality(source)
     return bool(
         quality.empty_if_blocks
         or quality.empty_function_bodies
         or quality.empty_loop_bodies
+        or quality.stub_functions
     )

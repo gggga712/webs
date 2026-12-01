@@ -13,7 +13,7 @@ _RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
     ("property_assignment", re.compile(r"\.\s*[A-Za-z_]\w*\s*="), "property assignment"),
     ("method_assignment", re.compile(r":\s*[A-Za-z_]\w*\s*="), "method assignment"),
     ("compound_assignment", re.compile(r"(?:\+=|-=|\*=|/=|%=|\.\.=)"), "compound assignments"),
-    ("type_annotations", re.compile(r":\s*(?:number|string|boolean|any|[A-Z][A-Za-z0-9_.]*)\b"), "Luau type annotations"),
+    ("type_annotations", re.compile(r":\s*(?:number|string|boolean|any|unknown|nil|[A-Z][A-Za-z0-9_.]*)\b(?=\s*(?:[=,)?|&{]))"), "Luau type annotations"),
     ("varargs", re.compile(r"\.\.\."), "varargs"),
     ("multiple_assignment", re.compile(r"\blocal\s+[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)+\s*="), "multiple assignment"),
 )

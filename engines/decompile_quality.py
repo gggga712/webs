@@ -10,7 +10,7 @@ _EMPTY_LOOP = re.compile(r"\b(?:while\b[^\n]*?\bdo|for\b[^\n]*?\bdo)\s*end\b")
 _GENERATED_LOCAL = re.compile(r"\blocal\s+(_[tv]\d+)\b")
 _GENERATED_REF = re.compile(r"\b_[tv]\d+\b")
 _FUNCTION = re.compile(r"\bfunction\b")
-_FUNCTION_START = re.compile(r"(?m)^\s*function\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)")
+_FUNCTION_START = re.compile(r"(?m)^\s*(?:local\s+)?function\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)")
 _CALL = re.compile(r"(?<![\w.])[A-Za-z_][A-Za-z0-9_]*\s*\(")
 
 

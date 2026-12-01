@@ -68,3 +68,33 @@ def test_release_luau_passes_protection_options_to_native_command(monkeypatch):
     release_luau.obfuscate_luau_source("return 1", level=4, anti_tamper=True)
     assert captured["argv"][captured["argv"].index("--level") + 1] == "4"
     assert captured["argv"][captured["argv"].index("--anti-tamper") + 1] == "1"
+
+
+def test_native_vm_uses_distinct_constant_encodings_for_each_level():
+    if not release_luau.release_luau_status()["available"]:
+        pytest.skip("native C++ binary is not built in this test environment")
+    import re
+    outputs = {}
+    for level in range(1, 5):
+        output, _ = release_luau.obfuscate_luau_source(
+            'local message = "benchmark-secret"\nprint(message)\nreturn message',
+            level=level,
+            anti_tamper=False,
+        )
+        outputs[level] = output
+    for level, expected_mode in ((1, "0"), (2, "1"), (3, "2"), (4, "2")):
+        assert re.search(r"local C=\{\{" + expected_mode + r",", outputs[level])
+    assert "seen[v]" not in outputs[1]
+    assert "seen[v]" in outputs[2]
+    assert "Xynx integrity check failed" in outputs[3]
+    assert "type(getfenv)" in outputs[4]
+
+
+def test_native_vm_anti_tamper_enables_integrity_guards():
+    if not release_luau.release_luau_status()["available"]:
+        pytest.skip("native C++ binary is not built in this test environment")
+    output, _ = release_luau.obfuscate_luau_source(
+        "return 42", level=1, anti_tamper=True
+    )
+    assert "seen[v]" in output
+    assert "Xynx integrity check failed" in output

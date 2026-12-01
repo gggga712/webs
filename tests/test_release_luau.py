@@ -27,8 +27,10 @@ def test_release_luau_native_vm_compiles_supported_luau():
     if not release_luau.release_luau_status()["available"]:
         pytest.skip("native C++ binary is not built in this test environment")
     output, build_id = release_luau.obfuscate_luau_source("local n = 6 * 7\nprint(n)\nreturn n")
-    assert "ReleaseLuau VM v1" in output
-    assert "local C=" in output and "local B=" in output and "local O=" in output
+    assert output.startswith("-- ReleaseLuau VM v1\nlocal G={")
+    assert "\nlocal C={" in output
+    assert "-- ReleaseLuau VM v1\\nlocal C={" not in output
+    assert "local B=" in output and "local O=" in output
     assert len(build_id) == 16
     second, second_id = release_luau.obfuscate_luau_source("local n = 6 * 7\nprint(n)\nreturn n")
     assert second != output and second_id != build_id
@@ -98,3 +100,30 @@ def test_native_vm_anti_tamper_enables_integrity_guards():
     )
     assert "seen[v]" in output
     assert "Xynx integrity check failed" in output
+
+ 
+def test_release_luau_generated_vm_executes_in_luau_runtime(monkeypatch, tmp_path):
+    import os
+    import shutil
+
+    runtime = os.getenv("LUAU_RUNTIME_BIN") or shutil.which("luau")
+    if not runtime:
+        pytest.skip("official Luau runtime is not installed")
+    for level in range(1, 5):
+        output, _ = release_luau.obfuscate_luau_source(
+            "local n = 6 * 7\nprint(n)\nreturn n",
+            level=level,
+            anti_tamper=(level == 4),
+        )
+        script = tmp_path / f"release-level-{level}.luau"
+        script.write_text(output, encoding="utf-8")
+        result = subprocess.run(
+            [runtime, str(script)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 0, (result.stderr.decode("utf-8", errors="replace") + "\nGenerated ReleaseLuau source:\n" + output)
+        assert result.stdout.decode("utf-8", errors="replace").strip() == "42"

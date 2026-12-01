@@ -1,11 +1,20 @@
 import base64
 
+import pytest
 from fastapi.testclient import TestClient
 
 import main
 
 
 client = TestClient(main.app)
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter_between_tests():
+    # Each test is an isolated client scenario; don't leak the in-process
+    # production rate-limit counter across unrelated unit tests.
+    main._rate_hits.clear()
+
 
 
 def test_v1_decompile_returns_plain_text_for_lua54(monkeypatch):

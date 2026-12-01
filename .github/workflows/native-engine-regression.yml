@@ -47,6 +47,11 @@ jobs:
           echo "/tmp/luau/build" >> "$GITHUB_PATH"
           /tmp/luau/build/luau-compile --help
 
+      - name: Execute generated ReleaseLuau VM at all protection levels
+        env:
+          LUAU_RUNTIME_BIN: /tmp/luau/build/luau
+        run: python -m pytest -q tests/test_release_luau.py::test_release_luau_generated_vm_executes_in_luau_runtime
+
       - name: Checkout pinned engines and apply native Rust fixes
         run: |
           git clone https://github.com/jte/lua-decompiler.git /tmp/jte

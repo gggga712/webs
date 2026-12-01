@@ -975,8 +975,10 @@ print(player.Name)
         });
         const report = await check.json();
         if (!check.ok) throw new Error(report.detail || report.error || "Roblox Luau preflight failed");
-        if (!report.analysis || report.analysis.status !== "within_known_subset") {
-          throw new Error("Roblox Luau preflight found unsupported syntax. Review Check Luau Compatibility before building.");
+        if (!report.analysis || report.analysis.compatible !== true) {
+          const diagnostics = report.analysis?.diagnostics || [];
+          const detail = diagnostics.map(item => `line ${item.line}:${item.column} ${item.message}`).join("\n");
+          throw new Error(detail || "Roblox Luau preflight found unsupported syntax. Review Check Luau Compatibility before building.");
         }
       }
       const endpoint = selectedEngine === "prometheus" ? "/api/obfuscate/prometheus" : "/api/obfuscate";
@@ -1025,7 +1027,7 @@ print(player.Name)
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail || payload.error || "Compatibility check failed");
       report.textContent = JSON.stringify(payload.analysis, null, 2);
-      $("release-build-info").textContent = payload.analysis.status === "within_known_subset"
+      $("release-build-info").textContent = payload.analysis.compatible
         ? "Preflight passed · still validate the generated script in Roblox Studio"
         : "Potentially unsupported syntax found · see the report before building";
     } catch (error) {

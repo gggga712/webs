@@ -27,7 +27,8 @@ def test_release_luau_native_vm_compiles_supported_luau():
     if not release_luau.release_luau_status()["available"]:
         pytest.skip("native C++ binary is not built in this test environment")
     output, build_id = release_luau.obfuscate_luau_source("local n = 6 * 7\nprint(n)\nreturn n")
-    assert output.startswith("-- ReleaseLuau VM v1\nlocal C={")
+    assert output.startswith("-- ReleaseLuau VM v1\nlocal G={")
+    assert "\nlocal C={" in output
     assert "-- ReleaseLuau VM v1\\nlocal C={" not in output
     assert "local B=" in output and "local O=" in output
     assert len(build_id) == 16

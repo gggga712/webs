@@ -883,35 +883,24 @@ print(player.Name)
     }
   });
   $("release-analyze").addEventListener("click", async () => {
-    if (!releaseSource.value.trim()) {
-      $("release-build-info").textContent = "Paste Luau source before checking compatibility.";
-      return;
-    }
-    const button = $("release-analyze");
-    const report = $("release-benchmark-result");
-    button.disabled = true;
-    button.textContent = "Checking…";
+    if (!releaseSource.value.trim()) { $("release-build-info").textContent = "Paste Luau source before checking compatibility."; return; }
+    const button = $("release-analyze"), report = $("release-benchmark-result");
+    button.disabled = true; button.textContent = "Checking…";
     report.textContent = "Running compiler AST and ReleaseLuau subset validation…";
     try {
       const response = await fetch(apiUrl("/api/obfuscate/analyze"), {
-        method: "POST",
-        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        method: "POST", headers: {"Content-Type":"application/json", "Accept":"application/json"},
         body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
       });
-      const payload = await response.json();
-      const result = payload.analysis || payload;
+      const payload = await response.json(), result = payload.analysis || payload;
       report.textContent = JSON.stringify(result, null, 2);
       if (!response.ok || !result.compatible) {
         const messages = (result.diagnostics || []).map(d => "Line " + d.line + ", column " + d.column + ": " + d.message).join("\\n");
         throw new Error(messages || (payload.detail && payload.detail.message) || payload.detail || "Unsupported Luau syntax");
       }
-      $("release-build-info").textContent = "Compatibility passed · AST: " + result.astValidation + " · test generated output in Roblox Studio.";
-    } catch (error) {
-      $("release-build-info").textContent = error.message;
-    } finally {
-      button.disabled = false;
-      button.textContent = "Check Luau Compatibility";
-    }
+      $("release-build-info").textContent = "Compatibility passed · AST: " + result.astValidation + " · test output in Roblox Studio.";
+    } catch (error) { $("release-build-info").textContent = error.message; }
+    finally { button.disabled = false; button.textContent = "Check Luau Compatibility"; }
   });
   $("release-benchmark").addEventListener("click", async () => {
     if (!releaseSource.value.trim()) {

@@ -46,13 +46,19 @@ def assess_source_quality(source: str) -> SourceQuality:
     # Inspect local helpers independently. The previous "next function" boundary
     # accidentally included the enclosing function's later control flow.
     stub_functions = 0
-    local_function = re.compile(
-        r"(?ms)^\s*local\s+function\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*(?P<body>.*?)(?=^\s*end\b)"
+    function_body = re.compile(
+        r"(?ms)^\s*(?:local\s+)?function\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)\s*(?P<body>.*?)(?=^\s*end\b)"
     )
-    for match in local_function.finditer(source):
+    for match in function_body.finditer(source):
         body = match.group("body")
         local_lines = len(re.findall(r"(?m)^\s*local\s+", body))
-        calls = len(_CALL.findall(body))
+        # A nested function declaration is not an executable call.
+        executable_body = re.sub(
+            r"\\b(?:local\\s+)?function\\s+[A-Za-z_][A-Za-z0-9_:.]*\\s*\\([^)]*\\)",
+            "",
+            body,
+        )
+        calls = len(_CALL.findall(executable_body))
         control = len(re.findall(r"\b(?:if|for|while|repeat|return)\b", body))
         generated_aliases = len(_GENERATED_LOCAL.findall(body))
         if local_lines >= 2 and generated_aliases >= 2 and calls == 0 and control == 0:

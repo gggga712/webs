@@ -47,6 +47,17 @@ def assess_source_quality(source: str) -> SourceQuality:
     generated_locals = len(set(_GENERATED_LOCAL.findall(source)))
     generated_refs = len(set(_GENERATED_REF.findall(source)))
     function_count = len(_FUNCTION.findall(source))
+    stub_functions = 0
+    starts = list(_FUNCTION_START.finditer(source))
+    for index, match in enumerate(starts):
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(source)
+        body = source[match.end():end]
+        body = re.sub(r"(?m)^\\s*end\\s*$", "", body)
+        local_lines = len(re.findall(r"(?m)^\\s*local\\s+", body))
+        calls = len(_CALL.findall(body))
+        control = len(re.findall(r"\\b(?:if|for|while|repeat|return)\\b", body))
+        if local_lines >= 2 and calls == 0 and control <= 1:
+            stub_functions += 1
 
     warnings: list[str] = []
     if empty_if:
@@ -60,7 +71,7 @@ def assess_source_quality(source: str) -> SourceQuality:
 
     # Empty control-flow regions are strong indicators of lost instructions.
     # Generated names are a weaker signal and never trigger a hard failure alone.
-    score = empty_if * 4 + empty_functions * 6 + empty_loops * 4
+    score = empty_if * 4 + empty_functions * 6 + empty_loops * 4 + stub_functions * 5
     if generated_refs >= 5:
         score += min(5, generated_refs - 4)
     if function_count and generated_locals >= 5:

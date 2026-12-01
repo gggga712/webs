@@ -365,12 +365,32 @@
             <div class="field" id="release-protection-options">
               <div class="label">Obfuscation level</div>
               <div class="level-grid" role="group" aria-label="Obfuscation level">
-                <button type="button" data-obfuscation-level="1" aria-pressed="true">Level 1 · Basic</button>
-                <button type="button" data-obfuscation-level="2" aria-pressed="false">Level 2 · Advanced</button>
-                <button type="button" data-obfuscation-level="3" aria-pressed="false">Level 3 · Strong</button>
-                <button type="button" data-obfuscation-level="4" aria-pressed="false">Level 4 · Maximum</button>
+                <button type="button" data-obfuscation-level="1" aria-pressed="true">Normal (Fast)</button>
+                <button type="button" data-obfuscation-level="2" aria-pressed="false">Medium</button>
+                <button type="button" data-obfuscation-level="4" aria-pressed="false">Maximum</button>
               </div>
               <p class="level-description" id="release-level-description">Level 1 · randomized VM opcodes and single-key string encoding.</p>
+              <div class="field" id="release-output-options">
+                <div class="label">Output format</div>
+                <label style="display:flex;gap:10px;align-items:center;margin-top:12px">
+                  <input type="checkbox" id="release-return-wrapper">
+                  <code>return(function(...)</code> wrapper
+                </label>
+                <p class="hint" style="text-align:left;margin-top:8px">Wraps the generated VM chunk in a returned function and forwards varargs.</p>
+              </div>
+              <div class="field" id="release-vm-features">
+                <div class="label">VM protection features</div>
+                <label style="display:flex;gap:10px;align-items:center;margin-top:12px">
+                  <input type="checkbox" checked disabled> Custom VM bytecode
+                </label>
+                <label style="display:flex;gap:10px;align-items:center;margin-top:10px">
+                  <input type="checkbox" checked disabled> Flattened VM dispatch loop
+                </label>
+                <label style="display:flex;gap:10px;align-items:center;margin-top:10px">
+                  <input type="checkbox" id="release-roblox-preflight" checked> Roblox Luau compatibility preflight
+                </label>
+                <p class="hint" style="text-align:left;margin-top:8px">The current VM supports a limited Luau subset. Source-level Control Flow Flattening for arbitrary if/loop/function syntax is not implemented yet.</p>
+              </div>
               <div class="protection-row">
                 <span class="label">Anti-tamper option<br><span style="color:var(--faint);letter-spacing:.04em">Runtime integrity checks</span></span>
                 <button type="button" id="release-antitamper" aria-pressed="false">Off</button>
@@ -853,10 +873,22 @@ print(player.Name)
     releaseBuild.textContent = "Building…";
     $("release-build-info").textContent = "Compiling and diversifying the VM…";
     try {
+      if ($("release-roblox-preflight").checked) {
+        const check = await fetch(apiUrl("/api/obfuscate/analyze"), {
+          method: "POST",
+          headers: {"Content-Type":"application/json", "Accept":"application/json"},
+          body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
+        });
+        const report = await check.json();
+        if (!check.ok) throw new Error(report.detail || report.error || "Roblox Luau preflight failed");
+        if (!report.analysis || report.analysis.status !== "within_known_subset") {
+          throw new Error("Roblox Luau preflight found unsupported syntax. Review Check Luau Compatibility before building.");
+        }
+      }
       const response = await fetch(apiUrl("/api/obfuscate"), {
         method: "POST",
         headers: {"Content-Type":"application/json", "Accept":"application/json"},
-        body: JSON.stringify({source: releaseSource.value, filename: "script.luau", level: Number(document.querySelector('[data-obfuscation-level][aria-pressed="true"]')?.dataset.obfuscationLevel || 1), anti_tamper: $("release-antitamper").getAttribute("aria-pressed") === "true"})
+        body: JSON.stringify({source: releaseSource.value, filename: "script.luau", level: Number(document.querySelector('[data-obfuscation-level][aria-pressed="true"]')?.dataset.obfuscationLevel || 1), anti_tamper: $("release-antitamper").getAttribute("aria-pressed") === "true", return_wrapper: $("release-return-wrapper").checked})
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail || payload.error || "ReleaseLuau build failed");

@@ -20,8 +20,10 @@ _LUA_KEYWORDS = {
 }
 
 
-def _module_identifier(filename: str | None) -> str:
-    stem = Path(filename or "Module").stem
+def _module_identifier(filename: str | None) -> str | None:
+    if not filename:
+        return None
+    stem = Path(filename).stem
     # Normalize common filenames while retaining a valid, readable identifier.
     stem = re.sub(r"[^A-Za-z0-9_]", "_", stem)
     if not stem or stem[0].isdigit():
@@ -39,6 +41,8 @@ def infer_semantic_names(source: str, filename: str | None = None, mode: str = "
         return source
 
     module_name = _module_identifier(filename)
+    if not module_name:
+        return source
     declaration = re.compile(r"(?m)^(?P<indent>[ \t]*)local (?P<name>_t[0-9]+) = \{\}[ \t]*$")
     for match in list(declaration.finditer(source)):
         temporary = match.group("name")

@@ -150,3 +150,28 @@ def test_jte_error_includes_stdout_when_stderr_is_empty(monkeypatch):
     monkeypatch.setattr(luau_backends.subprocess, "run", fake_run)
     with pytest.raises(EngineExecutionError, match="Unsupported Luau bytecode version 15"):
         luau_backends._run_jte("/fake/jte", b"bytecode")
+
+
+
+def test_prefers_richer_output_when_both_native_engines_succeed(monkeypatch):
+    from engines import luau_backends
+
+    weak = "local _t0 = {}\nfunction _t0.Run()\n local _v0 = _t0\nend\nreturn _t0"
+    strong = "local Controller = {}\nfunction Controller.Run()\n if game:GetService('RunService'):IsClient() then\n  print('ready')\n end\n return true\nend\nreturn Controller"
+    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
+    monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
+    monkeypatch.setattr(luau_backends, "_run_jte", lambda *args, **kwargs: weak)
+    monkeypatch.setattr(luau_backends, "_run_pumbaa", lambda *args, **kwargs: strong)
+    assert luau_backends.decompile_luau(b"bytecode") == strong
+
+
+def test_equal_quality_preserves_configured_engine_order(monkeypatch):
+    from engines import luau_backends
+
+    jte_source = "local A = 1\nreturn A"
+    pumbaa_source = "local B = 2\nreturn B"
+    monkeypatch.setenv("XYNX_LUAU_ENGINE_ORDER", "jte,pumbaa")
+    monkeypatch.setattr(luau_backends, "_resolve_binary", lambda env, default: "/fake/" + default)
+    monkeypatch.setattr(luau_backends, "_run_jte", lambda *args, **kwargs: jte_source)
+    monkeypatch.setattr(luau_backends, "_run_pumbaa", lambda *args, **kwargs: pumbaa_source)
+    assert luau_backends.decompile_luau(b"bytecode") == jte_source

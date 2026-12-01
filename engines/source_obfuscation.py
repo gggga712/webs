@@ -1,7 +1,7 @@
 """Conservative, token-aware Luau source transforms.
 
-This deliberately avoids global identifier substitution: without a full Luau AST,
-renaming identifiers can change globals, property names, method calls and scopes.
+Identifier mangling is intentionally omitted until a scope-aware Luau AST is
+available; global text replacement can break globals, properties and closures.
 """
 from __future__ import annotations
 
@@ -44,21 +44,20 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
 
     def emit_space() -> None:
         nonlocal pending_space
-        if pending_space and out and out[-1] not in (" ", "\\n", "\\r", "\\t"):
+        if pending_space and out and out[-1] not in (" ", "\n", "\r", "\t"):
             out.append(" ")
         pending_space = False
 
     while i < len(source):
         ch = source[i]
 
-        # Preserve quoted strings byte-for-byte, including escaped quotes.
         if ch in ("'", '"'):
             emit_space()
             start = i
             quote = ch
             i += 1
             while i < len(source):
-                if source[i] == "\\\\":
+                if source[i] == "\\":
                     i += 2
                     continue
                 if source[i] == quote:
@@ -68,7 +67,6 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
             out.append(source[start:i])
             continue
 
-        # Long-bracket strings: [=[ ... ]=]
         if ch == "[":
             end = _long_bracket_end(source, i)
             if end is not None:
@@ -77,32 +75,28 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
                 i = end
                 continue
 
-        # Line or long-bracket comments.
         if source.startswith("--", i):
             long_end = _long_bracket_end(source, i + 2)
+            removed_comments += 1
             if long_end is not None:
-                removed_comments += 1
                 segment = source[i:long_end]
-                newlines = segment.count("\\n")
+                newlines = segment.count("\n")
                 if newlines:
-                    out.append("\\n" * newlines)
+                    out.append("\n" * newlines)
                 else:
                     pending_space = True
                 i = long_end
                 continue
-            removed_comments += 1
-            end = source.find("\\n", i + 2)
+            end = source.find("\n", i + 2)
             if end < 0:
                 i = len(source)
             else:
-                out.append("\\n")
+                out.append("\n")
                 i = end + 1
             continue
 
         if ch.isspace():
-            if ch == "\\n" or ch == "\\r":
-                # Keep line boundaries: Luau permits newline-sensitive statement
-                # layouts (notably return/break/continue).
+            if ch in ("\n", "\r"):
                 out.append(ch)
                 pending_space = False
             else:
@@ -110,13 +104,11 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
             i += 1
             continue
 
-        # Numeric tokens are wrapped, never rewritten inside strings/comments.
         if mask_numbers and (ch.isdigit() or (ch == "." and i + 1 < len(source) and source[i + 1].isdigit())):
             match = _NUMBER.match(source, i)
             if match:
                 emit_space()
                 token = match.group(0)
-                # Do not split a numeric token from an identifier suffix.
                 end = match.end()
                 if end < len(source) and (source[end].isalnum() or source[end] == "_"):
                     out.append(token)
@@ -132,8 +124,6 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
 
     result = "".join(out)
     if minify:
-        # Whitespace is compacted, but original line breaks remain for safe
-        # statement separation. The scanner already removed comments.
-        result = re.sub(r"[ \\t]+", " ", result)
-        result = re.sub(r" *\\n *", "\\n", result)
+        result = re.sub(r"[ \t]+", " ", result)
+        result = re.sub(r" *\n *", "\n", result)
     return result, {"commentsRemoved": removed_comments, "numbersMasked": masked_numbers}

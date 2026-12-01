@@ -54,7 +54,7 @@ def assess_source_quality(source: str) -> SourceQuality:
         local_lines = len(re.findall(r"(?m)^\s*local\s+", body))
         # A nested function declaration is not an executable call.
         executable_body = re.sub(
-            r"\\b(?:local\\s+)?function\\s+[A-Za-z_][A-Za-z0-9_:.]*\\s*\\([^)]*\\)",
+            r"\b(?:local\s+)?function\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)",
             "",
             body,
         )

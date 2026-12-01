@@ -251,6 +251,16 @@ class DecompileOptions(BaseModel):
     generate: dict[str, Any] | None = None
 
 
+class DiffRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    script1: str = Field(min_length=1)
+    script2: str = Field(min_length=1)
+    dialect: str = Field(default="auto")
+    filename1: str | None = None
+    filename2: str | None = None
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
 class CleanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: str = Field(min_length=1, max_length=5_000_000)
@@ -594,6 +604,59 @@ async def decompile_konstant(request: Request):
 @app.post("/xapi/decompile")
 async def api_decompile(request: Request):
     return await _decompile_route(request, "api")
+
+
+@app.post("/api/diff")
+async def api_diff(request: Request):
+    """Decompile two Base64 bytecode inputs and return a unified source diff."""
+    raw = await _read_limited(request)
+    try:
+        payload = DiffRequest.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
+    if payload.dialect not in DIALECTS:
+        raise HTTPException(status_code=400, detail=f"Unsupported dialect. Choose: {', '.join(sorted(DIALECTS))}")
+    first = _decode_b64(payload.script1)
+    second = _decode_b64(payload.script2)
+    dialect1 = _effective_dialect(first, payload.dialect)
+    dialect2 = _effective_dialect(second, payload.dialect)
+    if dialect1 != dialect2:
+        raise HTTPException(status_code=422, detail="Both bytecode inputs must resolve to the same dialect")
+    options = _normalize_xynx_options(payload.options)
+
+    async def recover(data: bytes, filename: str | None) -> str:
+        try:
+            if dialect1 == "luau":
+                return await asyncio.to_thread(hybrid_luau_decompile, data, filename=filename, options=options)
+            return await asyncio.to_thread(decompile_standard_lua, data, filename=filename, options=options)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid or unsupported bytecode: {exc}")
+        except EngineUnavailableError:
+            raise HTTPException(status_code=503, detail="The required native decompiler engine is not installed")
+        except (asyncio.TimeoutError, subprocess.TimeoutExpired):
+            raise HTTPException(status_code=504, detail="Decompilation timed out")
+        except EngineExecutionError:
+            raise HTTPException(status_code=502, detail="The native decompiler could not process one of the inputs")
+
+    import difflib
+    source1, source2 = await asyncio.gather(
+        recover(first, payload.filename1),
+        recover(second, payload.filename2),
+    )
+    diff = "\\n".join(difflib.unified_diff(
+        source1.splitlines(), source2.splitlines(),
+        fromfile=payload.filename1 or "script1",
+        tofile=payload.filename2 or "script2",
+        lineterm="",
+    ))
+    return JSONResponse({
+        "ok": True,
+        "dialect": dialect1,
+        "diff": diff,
+        "identical": source1 == source2,
+        "source1": source1,
+        "source2": source2,
+    })
 
 
 @app.post("/api/disassemble")

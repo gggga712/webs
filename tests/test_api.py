@@ -64,7 +64,7 @@ def test_api_decompile_rejects_unsupported_luau_bytecode_version_before_native_e
     response = client.post("/api/decompile", json={"script": unsupported})
     assert response.status_code == 422
     assert response.json() == {
-        "error": "unsupported Luau bytecode version 45 (supported: 3-14)"
+        "error": "Invalid or unsupported bytecode: unsupported Luau bytecode version 45 (supported: 3-14)"
     }
 
 

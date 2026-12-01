@@ -104,7 +104,9 @@ def transform_luau_source(source: str, *, minify: bool = False, mask_numbers: bo
             i += 1
             continue
 
-        if mask_numbers and (ch.isdigit() or (ch == "." and i + 1 < len(source) and source[i + 1].isdigit())):
+        previous = source[i - 1] if i else ""
+        starts_number = ch.isdigit() or (ch == "." and i + 1 < len(source) and source[i + 1].isdigit())
+        if mask_numbers and starts_number and not (previous.isalnum() or previous == "_"):
             match = _NUMBER.match(source, i)
             if match:
                 emit_space()

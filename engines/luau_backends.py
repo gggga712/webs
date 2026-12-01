@@ -208,7 +208,7 @@ def decompile_luau(
 
     if failures:
         raise EngineExecutionError(
-            "No native Luau decompiler produced acceptable source: " + " | ".join(failures)
+            "All installed Luau decompilers failed or returned degraded output: " + " | ".join(failures)
         )
     if not attempted:
         raise EngineUnavailableError(

@@ -32,6 +32,20 @@ def replace_regex(path: Path, pattern: str, replacement: str, *, marker: str) ->
     path.write_text(updated, encoding="utf-8")
 
 
+def replace_region(path: Path, start_marker: str, end_marker: str, replacement: str, *, already_marker: str) -> None:
+    """Replace a whole source region; fail closed if pinned source drifted."""
+    text = path.read_text(encoding="utf-8")
+    start = text.find(start_marker)
+    if start < 0:
+        if already_marker in text:
+            return
+        raise RuntimeError(f"{path}: start marker not found ({start_marker})")
+    end = text.find(end_marker, start + len(start_marker))
+    if end < 0:
+        raise RuntimeError(f"{path}: end marker not found ({end_marker})")
+    path.write_text(text[:start] + replacement + text[end:])
+
+
 def make_macro_comment_ordinary(path: Path, marker: str, end_marker: str) -> None:
     text = path.read_text(encoding="utf-8")
     start = text.find(marker)
@@ -151,17 +165,18 @@ def patch_pumbaa(root: Path) -> None:
     # This heuristic was deliberately disabled after corpus testing showed that
     # operand shapes are insufficient evidence to classify unknown opcodes.
     # Remove the obsolete implementation after its unconditional return.
-    replace_regex(
+    replace_region(
         root / "crates/luau-core/src/parser/opmap.rs",
-        r"/// Roblox native bitwise operator detection\.\n.*?^}\n(?=\n/// Detect Roblox-specific opcodes beyond canonical 91\.)",
-        "/// Roblox native bitwise opcode inference is intentionally disabled.\n"
-        "/// Operand-shape heuristics misclassified ordinary instructions in real\n"
-        "/// client bytecode, so unknown opcodes are left unresolved rather than\n"
-        "/// emitting fabricated bitwise expressions.\n"
-        "fn detect_bitwise_ops(chunk: &Chunk, ctx: &mut DetectCtx) {\n"
-        "    let _ = (chunk, ctx);\n"
-        "}\n",
-        marker="fn detect_bitwise_ops(chunk: &Chunk, ctx: &mut DetectCtx)",
+        "/// Roblox native bitwise operator detection.",
+        "/// Detect Roblox-specific opcodes beyond canonical 91.",
+        "/// Roblox native bitwise opcode inference is intentionally disabled.\\n"
+        "/// Operand-shape heuristics misclassified ordinary instructions in real\\n"
+        "/// client bytecode, so unknown opcodes are left unresolved rather than\\n"
+        "/// emitting fabricated bitwise expressions.\\n"
+        "fn detect_bitwise_ops(chunk: &Chunk, ctx: &mut DetectCtx) {\\n"
+        "    let _ = (chunk, ctx);\\n"
+        "}\\n\\n",
+        already_marker="    let _ = (chunk, ctx);",
     )
 
     lifter = root / "crates/luau-core/src/decompiler/lifter/mod.rs"

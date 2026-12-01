@@ -108,3 +108,43 @@ def test_verify_semantics_reports_mismatch(tmp_path, monkeypatch):
         "print(41)\n",
     )
     assert result["status"] == "semantic_mismatch"
+
+
+
+def test_required_v14_jte_fixture_fails_when_jte_is_not_semantically_correct():
+    from tools.benchmark_engines import validate_required_engine_results
+
+    fixtures = [{
+        "id": "luau-v14-fastpcall",
+        "required_engines": ["jte"],
+        "require_semantic_pass": True,
+    }]
+    rows = [{
+        "results": {
+            "jte": {
+                "status": "ok",
+                "semantic": {"status": "semantic_mismatch"},
+            }
+        }
+    }]
+    failures = validate_required_engine_results(fixtures, rows)
+    assert failures == ["luau-v14-fastpcall: required engine jte failed semantic round-trip"]
+
+
+def test_required_v14_jte_fixture_passes_only_with_semantic_round_trip():
+    from tools.benchmark_engines import validate_required_engine_results
+
+    fixtures = [{
+        "id": "luau-v14-fastpcall",
+        "required_engines": ["jte"],
+        "require_semantic_pass": True,
+    }]
+    rows = [{
+        "results": {
+            "jte": {
+                "status": "ok",
+                "semantic": {"status": "semantic_pass"},
+            }
+        }
+    }]
+    assert validate_required_engine_results(fixtures, rows) == []

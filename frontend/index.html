@@ -1,5 +1,783 @@
-[stdout cut: the last 4000 of 52458 bytes]
-textContent = status.available ? "Engine online" : "Engine not configured";
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Optional full-featured API origin (Railway). Leave empty to use same-origin Vercel API. -->
+<meta name="xynx-api-base" content="">
+<title>Xynx Obfuscator — Release | Xynx Decompiler</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Michroma&family=Orbitron:wght@800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<!-- Vercel Speed Insights -->
+<script>
+  window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+<style>
+  :root {
+    --bg: #070707;
+    --panel: #0b0b0c;
+    --line: #1a1a1c;
+    --line-hi: #2a2a2e;
+    --text: #d6d6da;
+    --dim: #70707b;
+    --faint: #3a3a42;
+    --red: #d4143c;
+    --red-hi: #ff3b5f;
+    --ok: #5fd39a;
+    --wide: "Michroma", "Segoe UI", system-ui, sans-serif;
+    --outline: "Orbitron", "Michroma", sans-serif;
+    --mono: "Share Tech Mono", ui-monospace, Consolas, monospace;
+    --side: 210px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: var(--mono);
+    min-height: 100vh;
+    background-image:
+      radial-gradient(ellipse at 60% 18%, rgba(212,20,60,.05), transparent 55%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,.012) 0 1px, transparent 1px 3px);
+  }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 1px solid var(--red-hi); outline-offset: 3px; }
+  ::selection { background: var(--red); color: #fff; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #22222a; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ---------- sidebar ---------- */
+  aside {
+    position: fixed; inset: 0 auto 0 0; width: var(--side); z-index: 5;
+    border-right: 1px solid var(--line); background: rgba(7,7,7,.94);
+    padding: 44px 0 26px 22px; display: flex; flex-direction: column; gap: 64px;
+  }
+  .logo { font-family: var(--wide); font-size: 20px; letter-spacing: .06em; color: #a0a0a8; text-decoration: none; }
+  .logo small { display: block; margin-top: 10px; font-family: var(--mono); font-size: 9.5px; letter-spacing: .38em; color: var(--faint); text-transform: uppercase; }
+  nav { display: flex; flex-direction: column; gap: 6px; }
+  nav a {
+    position: relative; text-decoration: none; padding: 12px 0; font-size: 11px;
+    letter-spacing: .32em; color: var(--dim); text-transform: uppercase;
+    transition: color .15s, padding-left .2s;
+  }
+  nav a:hover { color: var(--text); }
+  nav a[aria-current="page"] { color: var(--text); padding-left: 14px; }
+  nav a[aria-current="page"]::before { content: ""; position: absolute; left: 0; top: 50%; width: 7px; height: 1px; background: var(--red); }
+  .ver { margin-top: auto; font-size: 10px; letter-spacing: .3em; color: var(--faint); }
+
+  /* ---------- layout ---------- */
+  main { margin-left: var(--side); padding: 0 clamp(20px, 3.5vw, 52px) 90px; }
+
+  /* ---------- hero (one orchestrated load sequence) ---------- */
+  .hero { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; position: relative; }
+  .wordmark {
+    font-family: var(--wide); font-size: clamp(56px, 11.5vw, 156px); line-height: 1; margin: 0; padding: 0 .04em;
+    background-image:
+      repeating-linear-gradient(90deg, rgba(0,0,0,.10) 0 1px, transparent 1px 3px),
+      linear-gradient(105deg, #838388 0%, #838388 30%, #f4f4f6 42%, #adadb2 55%, #b6b6ba 100%);
+    background-size: auto, 300% 100%;
+    background-position: 0 0, 50% 0;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: reveal 1s cubic-bezier(.2,.7,.1,1) both, sheen 2.2s ease-out .2s both;
+  }
+  @keyframes reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes sheen { from { background-position: 0 0, 100% 0; } to { background-position: 0 0, 50% 0; } }
+  .tagline { margin: 24px 0 28px; font-size: 11px; letter-spacing: .55em; color: var(--dim); text-transform: uppercase; animation: rise .7s ease .7s both; }
+  .bar { width: 60px; height: 2px; background: var(--red); transform-origin: left; animation: grow .6s ease 1s both; }
+  .scroll-hint { position: absolute; bottom: 9vh; left: 50%; transform: translateX(-50%); font-size: 10px; letter-spacing: .5em; color: var(--faint); text-transform: uppercase; text-decoration: none; animation: rise .7s ease 1.4s both; }
+  .scroll-hint::after { content: ""; display: block; width: 1px; height: 36px; margin: 16px auto 0; background: linear-gradient(var(--red), transparent); }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .scroll-hint { --x: -50%; }
+  .scroll-hint { animation-name: rise-x; }
+  @keyframes rise-x { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @media (prefers-reduced-motion: reduce) {
+    .wordmark, .tagline, .bar, .scroll-hint, .marquee-track { animation: none !important; }
+  }
+
+  .marquee { overflow: hidden; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 26px 0; margin-bottom: 64px; }
+  .marquee-track { display: flex; width: max-content; animation: slide 44s linear infinite; }
+  .marquee-track span { font-family: var(--outline); font-weight: 800; font-size: clamp(34px, 5vw, 60px); white-space: pre; color: transparent; -webkit-text-stroke: 1px #2c2c31; }
+  @keyframes slide { to { transform: translateX(-50%); } }
+
+  /* ---------- tool ---------- */
+  .section-title { display: flex; align-items: baseline; gap: 18px; margin: 0 0 20px; }
+  .section-title h2 { font-family: var(--wide); font-weight: 400; font-size: 20px; margin: 0; color: #bdbdc2; letter-spacing: .04em; }
+  .section-title span { flex: 1; height: 1px; background: var(--line); }
+  .tool { display: grid; grid-template-columns: minmax(270px, 360px) 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 960px) { .tool { grid-template-columns: 1fr; } }
+  .stack { display: flex; flex-direction: column; gap: 18px; }
+  .panel { border: 1px solid var(--line); background: var(--panel); }
+  .panel-head { padding: 15px 20px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .label { font-size: 10.5px; letter-spacing: .34em; color: var(--dim); text-transform: uppercase; }
+  .panel-body { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+
+  .drop { display: block; border: 1px dashed var(--line-hi); padding: 30px 16px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--red); background: #0f0a0c; }
+  .drop b { display: block; font-weight: 400; font-size: 13px; letter-spacing: .12em; margin-bottom: 8px; }
+  .drop small { color: var(--dim); font-size: 11.5px; letter-spacing: .1em; }
+  .drop input { display: none; }
+  .field { border: 1px solid var(--line); padding: 12px 14px; }
+  .field .label { margin-bottom: 8px; }
+  .field .val { font-size: 14px; word-break: break-all; }
+
+  button {
+    font: inherit; font-size: 11.5px; letter-spacing: .26em; text-transform: uppercase; cursor: pointer;
+    background: transparent; color: var(--text); border: 1px solid var(--line-hi); padding: 10px 14px;
+    transition: border-color .15s, color .15s, background .15s;
+  }
+  button:hover:not(:disabled) { border-color: var(--text); }
+  button:disabled { opacity: .35; cursor: not-allowed; }
+  button[aria-pressed="true"] { border-color: var(--red); color: var(--red-hi); }
+  button.primary { background: var(--red); border-color: var(--red); color: #fff; padding: 15px; }
+  button.primary:hover:not(:disabled) { background: var(--red-hi); border-color: var(--red-hi); }
+  .hint { font-size: 11px; color: var(--faint); letter-spacing: .1em; text-align: center; }
+
+  select, textarea {
+    width: 100%; font: inherit; font-size: 12px; color: var(--text); background: #070708;
+    border: 1px solid var(--line-hi); padding: 12px 14px; border-radius: 0;
+  }
+  select { min-height: 42px; cursor: pointer; }
+  textarea { min-height: 120px; resize: vertical; line-height: 1.55; }
+  .field select { margin-top: 8px; }
+  .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line-hi); }
+  .mode-tabs button { border: 0; border-right: 1px solid var(--line-hi); padding: 11px 6px; font-size: 10px; }
+  .mode-tabs button:last-child { border-right: 0; }
+  .mode-tabs button[aria-pressed="true"] { color: var(--red-hi); background: #16090d; box-shadow: inset 0 -2px var(--red); }
+  .endpoint-table-wrap { overflow-x: auto; border: 1px solid var(--line); background: var(--panel); }
+  table.endpoint-table { border-collapse: collapse; min-width: 680px; width: 100%; }
+  .endpoint-table th, .endpoint-table td { text-align: left; vertical-align: top; padding: 13px 15px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.55; }
+  .endpoint-table th { color: var(--red-hi); font-size: 10px; letter-spacing: .22em; font-weight: 400; text-transform: uppercase; background: #09090a; }
+  .endpoint-table td:first-child { color: var(--red-hi); white-space: nowrap; }
+  .endpoint-table td:nth-child(2) { color: #d8d8dd; white-space: nowrap; }
+  .endpoint-table tr:last-child td { border-bottom: 0; }
+  .note { border-left: 2px solid var(--red); padding: 12px 15px; background: #0d090b; color: var(--dim); line-height: 1.6; font-size: 12px; }
+
+  .recent { list-style: none; margin: 0; padding: 0; }
+  .recent li button { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); padding: 12px 20px; letter-spacing: .06em; text-transform: none; font-size: 13px; display: flex; justify-content: space-between; gap: 10px; }
+  .recent li:last-child button { border-bottom: 0; }
+  .recent li button:hover { background: #0f0f11; }
+  .recent li button span:last-child { color: var(--dim); white-space: nowrap; }
+  .recent .empty { padding: 16px 20px; color: var(--faint); font-size: 12px; letter-spacing: .1em; }
+
+  .out { display: flex; flex-direction: column; min-height: 480px; }
+  .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .status { font-size: 12px; letter-spacing: .08em; color: var(--dim); margin-right: 6px; max-width: 48ch; }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--red-hi); }
+  .status.busy::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; background: var(--red); animation: blink .9s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .status.busy::before { animation: none; } }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
+  .stats div { padding: 12px 20px; border-right: 1px solid var(--line); }
+  .stats div:last-child { border-right: 0; }
+  .stats .label { display: block; margin-bottom: 6px; font-size: 9.5px; }
+  .stats b { font-weight: 400; font-size: 15px; }
+
+  .code { flex: 1; overflow: auto; font-size: 13.5px; line-height: 1.65; background: #050505; max-height: 68vh; min-height: 320px; }
+  .code table { border-collapse: collapse; width: 100%; }
+  .code td { padding: 0 14px; vertical-align: top; white-space: pre; }
+  .code.wrap td { white-space: pre-wrap; word-break: break-word; }
+  .code td.ln { color: #3a3a42; text-align: right; user-select: none; width: 1%; border-right: 1px solid var(--line); white-space: pre; }
+  .cm { color: #55705f; } .kw { color: var(--red-hi); } .st { color: #cfa57c; } .nm { color: #8fb5c9; }
+
+  /* ---------- api reference ---------- */
+  .docs { padding-top: 64px; display: flex; flex-direction: column; gap: 18px; max-width: 920px; }
+  .docs h1 { font-family: var(--wide); font-weight: 400; font-size: clamp(28px, 4vw, 44px); margin: 0 0 12px; color: #c9c9cd; }
+  .docs p { color: var(--dim); line-height: 1.7; margin: 0; font-size: 14px; }
+  .docs .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .docs h3 { font-family: var(--wide); font-weight: 400; font-size: 17px; color: #bdbdc2; margin: 18px 0 0; }
+  .route-meta { color: var(--dim); font-size: 12px; margin-top: 6px; line-height: 1.5; }
+  .routes { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .pre-wrap { position: relative; }
+  pre.block { margin: 0; padding: 16px; background: #050505; border: 1px solid var(--line); overflow: auto; font-size: 13.5px; line-height: 1.6; }
+  .pre-wrap button { position: absolute; top: 8px; right: 8px; padding: 6px 10px; font-size: 10px; background: var(--bg); }
+
+  /* ---------- floating action, drop overlay, cursor ---------- */
+  .fab {
+    position: fixed; right: 30px; bottom: 30px; width: 44px; height: 44px; padding: 0; z-index: 8;
+    display: grid; place-items: center; background: var(--bg); border-color: var(--line-hi); color: var(--red);
+  }
+  .fab:hover:not(:disabled) { border-color: var(--red); color: var(--red-hi); }
+  .fab svg { width: 16px; height: 16px; fill: currentColor; }
+  .overlay { position: fixed; inset: 0; z-index: 40; background: rgba(7,7,7,.9); display: none; place-items: center; font-family: var(--wide); font-size: 22px; letter-spacing: .1em; border: 1px dashed var(--red); margin: 14px; pointer-events: none; }
+  .overlay.on { display: grid; }
+  .ring { position: fixed; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 1px solid #3a3a42; border-radius: 50%; pointer-events: none; z-index: 50; transition: width .15s, height .15s, margin .15s, border-color .15s; }
+  .ring.hot { width: 48px; height: 48px; margin: -24px 0 0 -24px; border-color: var(--red); }
+  @media (hover: none), (pointer: coarse) { .ring { display: none; } }
+
+  /* ---------- mobile ---------- */
+  @media (max-width: 720px) {
+    aside { position: static; width: auto; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .logo small, .ver { display: none; }
+    nav { flex-direction: row; gap: 14px; }
+    nav a { padding: 8px 0; }
+    nav a[aria-current="page"] { padding-left: 0; }
+    nav a[aria-current="page"]::before { display: none; }
+    main { margin-left: 0; }
+    .hero { min-height: 82vh; }
+    .stats b { font-size: 13px; }
+    .stats div { padding: 10px 12px; }
+    .fab { right: 16px; bottom: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<aside>
+  <a class="logo" href="#/">XYNX<small>Decompiler + Obfuscator</small></a>
+  <nav aria-label="Primary">
+    <a href="#/" id="nav-dash">Dashboard</a>
+    <a href="#/release-luau" id="nav-release">Xynx Obfuscator</a>
+    <a href="#/api" id="nav-api">Endpoints</a>
+  </nav>
+  <div class="ver">7V</div>
+</aside>
+
+<main>
+  <!-- DASHBOARD -->
+  <div id="view-dash">
+    <section class="hero">
+      <h1 class="wordmark">XYNX</h1>
+      <p class="tagline">Xynx Decompiler + Xynx Obfuscator // Roblox Luau + Lua 5.x + LuaJIT</p>
+      <div class="bar"></div>
+      <a class="scroll-hint" href="#tool" id="scroll-hint">Scroll to decompile</a>
+    </section>
+
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track">
+        <span>KINETIC CONTROL  /  LUA + LUAJIT + LUAU  /  BYTECODE DECOMPILER  /  </span>
+        <span>KINETIC CONTROL  /  LUAUC IN  /  LUAU OUT  /  BYTECODE ANALYSIS  /  </span>
+      </div>
+    </div>
+
+    <div class="section-title" id="tool"><h2>Decompiler</h2><span></span></div>
+    <section class="tool">
+      <div class="stack">
+        <div class="panel">
+          <div class="panel-head"><span class="label">Bytecode upload</span></div>
+          <div class="panel-body">
+            <div class="field">
+              <label class="label" for="dialect-select">Decompiler / bytecode type</label>
+              <select id="dialect-select">
+                <option value="auto">Auto detect bytecode</option>
+                <option value="luau">Roblox Luau (.luau)</option>
+                <option value="lua51">Lua 5.1 (.lua)</option>
+                <option value="lua52">Lua 5.2 (.lua)</option>
+                <option value="lua53">Lua 5.3 (.lua)</option>
+                <option value="lua54">Lua 5.4 (.lua)</option>
+                <option value="lua55">Lua 5.5 (.lua)</option>
+                <option value="luajit">LuaJIT 2.0 (.lua)</option>
+                <option value="luajit">LuaJIT 2.1 (.lua)</option>
+                <optgroup label="Source transpilers (not enabled on this server)">
+                  <option value="moonscript" disabled>MoonScript -&gt; Lua</option>
+                  <option value="teal" disabled>Teal -&gt; Lua</option>
+                  <option value="elua" disabled>eLua / embedded Lua</option>
+                </optgroup>
+              </select>
+            </div>
+            <div class="field"><div class="label">Output format</div><div class="val" id="output-format">Auto detected (.lua / .luau)</div></div>
+            <div class="mode-tabs" role="group" aria-label="Bytecode input mode">
+              <button type="button" data-mode="file" aria-pressed="true">File</button>
+              <button type="button" data-mode="encoded" aria-pressed="false">Hex / Base64</button>
+              <button type="button" data-mode="raw" aria-pressed="false">Raw</button>
+            </div>
+            <label class="drop" id="drop" tabindex="0">
+              <input type="file" id="file">
+              <b>Choose file or drop it anywhere</b>
+              <small>.luac / .lua / .luau / .bin / any file · max 4 MB</small>
+            </label>
+            <div id="raw-wrap" hidden>
+              <label class="label" for="raw-input">Paste raw byte data</label>
+              <textarea id="raw-input" spellcheck="false" placeholder="Paste raw byte data here"></textarea>
+              <div class="hint">Raw text is encoded as UTF-8 bytes before upload.</div>
+            </div>
+            <div id="encoded-wrap" hidden>
+              <div class="field">
+                <label class="label" for="encoded-format">Input encoding</label>
+                <select id="encoded-format"><option value="base64">Base64</option><option value="hex">Hexadecimal</option></select>
+              </div>
+              <label class="label" for="encoded-input">Paste encoded bytecode</label>
+              <textarea id="encoded-input" spellcheck="false" placeholder="Paste Base64 or hexadecimal bytecode here"></textarea>
+            </div>
+            <div class="field"><div class="label">Selected input</div><div class="val" id="file-name">None</div></div>
+            <div class="field">
+              <label class="label" for="renaming">Renaming</label>
+              <select id="renaming">
+                <option value="heuristic">INFER: guess readable names</option>
+                <option value="debug-like">RAW: preserve debug names</option>
+              </select>
+            </div>
+            <div class="tools">
+              <button class="primary" id="go" disabled>Decompile</button>
+              <button id="disassemble" disabled title="Generate a Luau bytecode instruction listing">Disassemble</button>
+            </div>
+            <div class="hint">Ctrl + Enter</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><span class="label">This session</span></div>
+          <ul class="recent" id="recent"><li class="empty">Nothing decompiled yet</li></ul>
+        </div>
+      </div>
+
+      <div class="panel out">
+        <div class="panel-head">
+          <span class="label">Decompiled output</span>
+          <div class="tools">
+            <span class="status" id="status" role="status" aria-live="polite">Waiting for upload</span>
+            <button id="wrap" aria-pressed="false">Wrap</button>
+            <button id="copy" disabled>Copy</button>
+            <button id="save-lua" disabled>Save .lua</button>
+            <button id="save-luau" disabled>Save .luau</button>
+          </div>
+        </div>
+        <div class="stats">
+          <div><span class="label">Input</span><b id="st-in">—</b></div>
+          <div><span class="label">Output lines</span><b id="st-lines">—</b></div>
+          <div><span class="label">Time</span><b id="st-time">—</b></div>
+        </div>
+        <div class="code" id="code" tabindex="0" aria-label="Decompiled output"></div>
+      </div>
+    </section>
+  </div>
+
+
+    <div class="section-title" id="release-luau"><h2>Xynx Obfuscator</h2><span>RELEASE</span></div>
+    <section class="tool">
+      <div class="stack">
+        <div class="panel">
+          <div class="panel-head"><span class="label">Release</span><span class="status" id="release-status">Checking engine…</span></div>
+          <div class="panel-body">
+            <p class="hint" style="text-align:left">Compile a Luau script into a per-build randomized VM.</p>
+            <p class="hint" style="text-align:left">Every run is a fresh build with a different VM layout, which makes the script much harder to read and devirtualize.</p>
+            <p class="hint" style="text-align:left"><strong>Luau</strong><br>What it does: it makes a script much harder to read and devirtualize by compiling it to a per-build randomized VM. It is not unbreakable, and the obfuscated script still contains the key it needs to run — so don't use it to hide secrets, and test the output before you ship it.</p>
+            <div class="row" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+              <label class="label" for="release-source">Luau source</label>
+              <button type="button" id="release-sample">Load sample</button>
+            </div>
+            <textarea id="release-source" spellcheck="false" placeholder="Paste your Luau source here…"></textarea>
+            <button class="primary" id="release-build">Obfuscate</button>
+            <p class="hint">or press <kbd>Ctrl</kbd> + <kbd>Enter</kbd></p>
+            <p class="hint" id="release-build-info">Requires the ReleaseLuau VM engine to be configured by the server.</p>
+          </div>
+        </div>
+      </div>
+      <div class="panel out">
+        <div class="panel-head"><span class="label">Obfuscated output</span><div class="tools">
+          <button id="release-copy" disabled>Copy</button>
+          <button id="release-save" disabled>Download .luau</button>
+        </div></div>
+        <div class="panel-body">
+          <textarea id="release-output" readonly spellcheck="false" placeholder="Your randomized VM output will appear here."></textarea>
+        </div>
+      </div>
+    </section>
+
+  <!-- ENDPOINTS / API REFERENCE -->
+  <div id="view-api" class="docs" hidden>
+    <h1>Xynx Decompiler 7v // Endpoints</h1>
+    <p>All API routes are served from this domain. Requests and uploads are limited to 4 MB (the upstream engine hard limit is 8 MB). Per-IP queue capacity is 5 requests. CORS preflight requests are answered with HTTP 204.</p>
+    <div class="grid">
+      <div class="panel field"><div class="label">Primary endpoint</div><div class="val">POST <span id="ep"></span></div></div>
+      <div class="panel field"><div class="label">Request content type</div><div class="val">application/json, Base64 text, or raw bytes on /konstant/decompile</div></div>
+      <div class="panel field"><div class="label">Primary response</div><div class="val">Plain text, or JSON {data} when options are supplied</div></div>
+    </div>
+    <h3>POST /decompile</h3>
+    <p>Send Base64 bytecode in <code>script</code>. The API accepts Roblox Luau bytecode only and always returns Luau source. The optional <code>options</code> object is passed to the engine and switches the response to JSON <code>{"data":"..."}</code>.</p>
+    <div class="pre-wrap"><pre class="block" id="req">{
+  "script": "&lt;base64-encoded-bytecode&gt;",
+  "dialect": "luau",
+  "options": {
+    "naming": { "mode": "heuristic" },
+    "generate": { "quoteStyle": "prefer-double" }
+  }
+}</pre><button data-copy="req">Copy</button></div>
+    <div class="pre-wrap"><pre class="block" id="resp">{
+  "data": "-- decompiled by Xynx Decompiler\nprint(\"hello\")"
+}</pre><button data-copy="resp">Copy</button></div>
+    <p>Without <code>options</code>, <code>/decompile</code> responds with plain text. The versioned aliases always respond with plain text.</p>
+    <div class="pre-wrap"><pre class="block" id="curl"></pre><button data-copy="curl">Copy</button></div>
+    <h3>API endpoints</h3>
+    <div class="endpoint-table-wrap">
+      <table class="endpoint-table">
+        <thead><tr><th>Method</th><th>Route</th><th>Request body</th><th>Response</th></tr></thead>
+        <tbody id="routes"></tbody>
+      </table>
+    </div>
+    <h3>Examples</h3>
+    <p>Base64 request:</p>
+    <div class="pre-wrap"><pre class="block" id="curl-luau"></pre><button data-copy="curl-luau">Copy</button></div>
+    <p>Raw bytecode request:</p>
+    <div class="pre-wrap"><pre class="block" id="curl-konstant"></pre><button data-copy="curl-konstant">Copy</button></div>
+    <p>API JSON request:</p>
+    <div class="pre-wrap"><pre class="block" id="curl-api"></pre><button data-copy="curl-api">Copy</button></div>
+    <p>Health check:</p>
+    <div class="pre-wrap"><pre class="block" id="curl-health"></pre><button data-copy="curl-health">Copy</button></div>
+    <h3>Headers and query parameters</h3>
+    <p><code>Content-Type: application/json</code> is used for JSON. Send raw bytecode to <code>/konstant/decompile</code> as binary or <code>text/plain</code>. <code>Authorization: Bearer &lt;token&gt;</code> is only required when the upstream engine is protected.</p>
+    <p>This service supports Roblox Luau, standard Lua 5.1–5.5 and LuaJIT 2.0/2.1 bytecode. <code>renaming=INFER|RAW</code> selects heuristic or register-style names when an explicit <code>options.naming</code> object is not supplied. Disassembly is supported for Roblox Luau bytecode through POST /api/disassemble.</p>
+    <div class="note">This Vercel deployment runs as a Python FastAPI Function. Its bundled parser supports best-effort Roblox Luau bytecode analysis; it cannot guarantee exact recovery of the original source. Standard Lua 5.x and LuaJIT bytecode are decompiled with the JTE native Rust engine on the hybrid container deployment. <code>/api/disassemble</code> returns a plain-text Luau instruction listing. <code>/api/cfg</code> supports Luau. <code>/api/clean</code> supports offline cleanup. <code>/api/compile</code> returns 503 until a Luau compiler binary is separately provided. This service only processes files uploaded by the user; it does not connect to Roblox clients or retrieve server-only scripts.</div>
+    <h3>Toolkit requests</h3>
+    <p>Disassemble Luau bytecode:</p>
+    <div class="pre-wrap"><pre class="block" id="curl-disasm"></pre><button data-copy="curl-disasm">Copy</button></div>
+    <p>Clean Roblox Luau source offline:</p>
+    <div class="pre-wrap"><pre class="block" id="curl-clean"></pre><button data-copy="curl-clean">Copy</button></div>
+    <p>Compile Luau source to bytecode:</p>
+    <div class="pre-wrap"><pre class="block" id="curl-compile"></pre><button data-copy="curl-compile">Copy</button></div>
+    <h3>Response codes</h3>
+    <div class="grid routes">
+      <div class="panel field"><div class="val">200 · OK</div><div class="route-meta">Decompiled source or requested JSON result.</div></div>
+      <div class="panel field"><div class="val">400 · Bad request</div><div class="route-meta">Empty input, invalid JSON, Base64, or dialect.</div></div>
+      <div class="panel field"><div class="val">405 · Method not allowed</div><div class="route-meta">Decompile endpoints require POST.</div></div>
+      <div class="panel field"><div class="val">413 · Too large</div><div class="route-meta">Decoded bytecode exceeds 4 MB.</div></div>
+      <div class="panel field"><div class="val">422 · Cannot decompile</div><div class="route-meta">Invalid bytecode or unsupported bytecode version.</div></div>
+      <div class="panel field"><div class="val">429 · Rate limited</div><div class="route-meta">Per-IP queue is limited to 5 pending requests.</div></div>
+      <div class="panel field"><div class="val">501 · Not implemented</div><div class="route-meta">Reserved for operations not implemented by this deployment.</div></div>
+      <div class="panel field"><div class="val">401 · Unauthorized</div><div class="route-meta">A protected upstream engine rejected its bearer token.</div></div>
+      <div class="panel field"><div class="val">500 · Internal error</div><div class="route-meta">The engine failed while processing the request.</div></div>
+      <div class="panel field"><div class="val">502 · Engine unavailable</div><div class="route-meta">The upstream engine cannot be reached; check /health.</div></div>
+    </div>
+  </div>
+</main>
+
+<button class="fab" id="fab" aria-label="Jump to decompiler" title="Jump to decompiler">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>
+</button>
+<div class="overlay" id="overlay">Drop to load</div>
+<div class="ring" id="ring"></div>
+
+<script>
+(() => {
+  // Defaults to same-origin. Set the xynx-api-base meta tag to the public
+  // Railway API origin to use native Lua/LuaJIT engines from the Vercel UI.
+  const API_BASE = (document.querySelector('meta[name="xynx-api-base"]')?.content || "").trim().replace(/\/+$/, "");
+  const apiUrl = (path) => API_BASE ? API_BASE + (path.startsWith("/") ? path : "/" + path) : path;
+  const API_URL = apiUrl("/decompile");
+  const API_SHOWN = API_BASE || (location.protocol.startsWith("http") ? location.origin : "") ;
+  const MAX_BYTES = 4 * 1024 * 1024;
+  const $ = (id) => document.getElementById(id);
+
+  const drop = $("drop"), fileInput = $("file"), fileName = $("file-name");
+  const goBtn = $("go"), disassembleBtn = $("disassemble"), copyBtn = $("copy"), saveLuaBtn = $("save-lua"), saveLuauBtn = $("save-luau"), wrapBtn = $("wrap");
+  const statusEl = $("status"), codeEl = $("code"), recentEl = $("recent");
+  const encodedWrap = $("encoded-wrap"), encodedInput = $("encoded-input"), encodedFormat = $("encoded-format");
+  const rawWrap = $("raw-wrap"), rawInput = $("raw-input");
+  const renamingSelect = $("renaming");
+  let file = null, outputText = "", outputExt = ".luau", busy = false, inputMode = "file";
+  const history = [];
+
+  $("ep").textContent = API_SHOWN;
+  $("curl").textContent = `curl -X POST ${API_SHOWN} \
+  -H "Content-Type: application/json" \
+  -d "{\"script\":\"$(base64 -w0 script.luauc)\",\"dialect\":\"luau\",\"options\":{\"naming\":{\"mode\":\"heuristic\"}}}"`;
+  const BASE_SHOWN = API_SHOWN.replace(/\/decompile$/, "");
+  $("curl-luau").textContent = `curl -X POST ${BASE_SHOWN}/luau/decompile --data-binary "$(base64 -w0 script.luauc)"`;
+  $("curl-konstant").textContent = `curl -X POST ${BASE_SHOWN}/konstant/decompile -H "Content-Type: application/octet-stream" --data-binary @script.luauc`;
+  $("curl-api").textContent = `curl -X POST ${BASE_SHOWN}/api/decompile -H "Content-Type: application/json" -d "{\"script\":\"$(base64 -w0 script.luauc)\",\"options\":{\"renamingType\":\"INFER\",\"upvalueComment\":true,\"upvalueCommentInline\":false,\"lineDefinedComment\":true,\"resolveUnicode\":true,\"parameterTypeAnnotations\":true}}"`;
+  $("curl-health").textContent = `curl ${BASE_SHOWN}/health`;
+  $("curl-disasm").textContent = `curl -X POST ${BASE_SHOWN}/api/disassemble -H "Content-Type: application/json" -d "{\"bytecodeBase64\":\"$(base64 -w0 script.luauc)\"}"`;
+  $("curl-clean").textContent = `curl -X POST ${BASE_SHOWN}/api/clean -H "Content-Type: application/json" -d '{"source":"local v1 = game:GetService(\"Players\")","mode":"offline"}'`;
+  $("curl-compile").textContent = `curl -X POST ${BASE_SHOWN}/api/compile -H "Content-Type: application/json" -d '{"source":"print(\"hello\")","filename":"script.luau"}'`;
+
+  const ROUTES = [
+    ["GET", "/", "none", "Service info JSON (HTML page in a browser)"],
+    ["GET", "/health", "none", "JSON site + live engine status; 502 if unavailable"],
+    ["GET", "/languages", "none", "JSON language and endpoint catalog"],
+    ["POST", "/decompile", 'JSON {script, dialect?, options?} or Base64 body', "Plain text; JSON {data} when options are supplied"],
+    ["POST", "/api/decompile", 'JSON {"script":"<base64>","options"?}', "JSON {data, queuePosition}"],
+    ["POST", "/v1/decompile, /v4/decompile, /bytefall/decompile", "Same as /decompile", "Plain text; Luau on this deployment"],
+    ["POST", "/luau/decompile", "Base64 text or JSON; Luau only", "Plain text .luau"],
+    ["POST", "/lua/decompile", "Base64 text or JSON; auto Lua 5.x / LuaJIT", "Plain text .lua"],
+    ["POST", "/konstant/decompile", "Raw bytecode bytes", "Plain text; Luau on this deployment"],
+    ["POST", "/api/disassemble", "JSON {bytecodeBase64} or {bytecode}", "Plain-text instruction listing; Luau bytecode only"],
+    ["POST", "/api/cfg", "JSON {bytecodeBase64} or {script}", "Structured CFG + prototype metadata"],
+    ["POST", "/api/clean", "JSON {source, mode?}", "Offline Luau source cleanup"],
+    ["POST", "/api/compile", "JSON {source, filename?}", "503 until a Luau compiler binary is configured"],
+    ["POST", "/upload", "multipart/form-data file", "JSON {data, meta}"],
+  ];
+  const routesEl = $("routes");
+  ROUTES.forEach(([method, path, input, output]) => {
+    const row = document.createElement("tr");
+    [method, path, input, output].forEach((value) => { const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell); });
+    routesEl.appendChild(row);
+  });
+
+  function hasSelectedInput() {
+    if (inputMode === "encoded") return !!encodedInput.value.trim();
+    if (inputMode === "raw") return !!rawInput.value;
+    return !!file;
+  }
+  function updateActionButtons() {
+    const hasInput = hasSelectedInput();
+    const dialect = $("dialect-select").value;
+    goBtn.disabled = !hasInput || busy;
+    disassembleBtn.disabled = !hasInput || busy || (dialect !== "luau" && dialect !== "auto");
+  }
+  function setInputMode(mode) {
+    inputMode = mode;
+    document.querySelectorAll("[data-mode]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.mode === mode)));
+    const encoded = mode === "encoded", raw = mode === "raw";
+    drop.hidden = encoded || raw;
+    encodedWrap.hidden = !encoded;
+    rawWrap.hidden = !raw;
+    if (encoded) fileName.textContent = encodedInput.value.trim() ? "Pasted encoded bytecode" : "None";
+    else if (raw) fileName.textContent = rawInput.value ? "Pasted raw data" : "None";
+    else if (file) fileName.textContent = `${file.name} (${fmtBytes(file.size)})`;
+    updateActionButtons();
+  }
+  document.querySelectorAll("[data-mode]").forEach((button) => button.addEventListener("click", () => setInputMode(button.dataset.mode)));
+  encodedInput.addEventListener("input", () => setInputMode("encoded"));
+  rawInput.addEventListener("input", () => setInputMode("raw"));
+
+  /* ---------- routing ---------- */
+  function route() {
+    const api = location.hash.startsWith("#/api");
+    const release = location.hash.startsWith("#/release-luau");
+    $("view-dash").hidden = api;
+    $("view-api").hidden = !api;
+    $("fab").hidden = api || release;
+    ["nav-dash", "nav-api", "nav-release"].forEach(id => $(id).removeAttribute("aria-current"));
+    $(api ? "nav-api" : release ? "nav-release" : "nav-dash").setAttribute("aria-current", "page");
+    if (api || release) window.scrollTo(0, 0);
+    if (release) $("release-luau").scrollIntoView({block:"start"});
+  }
+  window.addEventListener("hashchange", route);
+  route();
+
+  const toTool = () => {
+    if (location.hash.startsWith("#/api")) location.hash = "#/";
+    requestAnimationFrame(() => $("tool").scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  $("fab").addEventListener("click", toTool);
+  $("scroll-hint").addEventListener("click", (e) => { e.preventDefault(); toTool(); });
+
+  /* ---------- helpers ---------- */
+  const setStatus = (t, kind = "") => { statusEl.textContent = t; statusEl.className = "status " + kind; };
+  const fmtBytes = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`;
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+  const KW = new Set("and break do else elseif end false for function if in local nil not or repeat return then true until while continue export type".split(" "));
+  function highlight(line) {
+    const i = line.indexOf("--");
+    const code = i === -1 ? line : line.slice(0, i), comment = i === -1 ? "" : line.slice(i);
+    const html = esc(code).replace(
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b([A-Za-z_][A-Za-z0-9_]*)\b|\b(\d+(?:\.\d+)?)\b/g,
+      (m, s, w, n) => s ? `<span class="st">${s}</span>` : (w && KW.has(w)) ? `<span class="kw">${w}</span>` : n ? `<span class="nm">${n}</span>` : m
+    );
+    return html + (comment ? `<span class="cm">${esc(comment)}</span>` : "");
+  }
+  function render(text) {
+    codeEl.innerHTML = "<table>" + text.split(/\r?\n/).map((l, n) =>
+      `<tr><td class="ln">${n + 1}</td><td>${highlight(l)}</td></tr>`).join("") + "</table>";
+  }
+  render('-- kynx\n-- upload a .luac file and click "Decompile".\n');
+
+  function showStats(inBytes, lines, ms) {
+    $("st-in").textContent = inBytes == null ? "—" : fmtBytes(inBytes);
+    $("st-lines").textContent = lines == null ? "—" : lines.toLocaleString();
+    $("st-time").textContent = ms == null ? "—" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`;
+  }
+
+  function renderHistory() {
+    if (!history.length) { recentEl.innerHTML = '<li class="empty">Nothing decompiled yet</li>'; return; }
+    recentEl.innerHTML = history.map((h, i) =>
+      `<li><button data-i="${i}"><span>${esc(h.name)}</span><span>${h.lines} lines</span></button></li>`).join("");
+  }
+  recentEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-i]"); if (!b) return;
+    const h = history[+b.dataset.i];
+    outputText = h.text; render(h.text); showStats(h.bytes, h.lines, h.ms);
+    copyBtn.disabled = saveLuaBtn.disabled = saveLuauBtn.disabled = false;
+    setStatus(`Loaded ${h.name}`, "ok");
+  });
+
+  /* ---------- file selection ---------- */
+  function pick(f) {
+    if (!f) return;
+    if (f.size > MAX_BYTES) { file = null; fileName.textContent = "None"; goBtn.disabled = disassembleBtn.disabled = true; setStatus("File exceeds 4 MB", "err"); return; }
+    file = f; setInputMode("file"); fileName.textContent = `${f.name} (${fmtBytes(f.size)})`;
+    updateActionButtons(); setStatus("Ready", "ok");
+  }
+  fileInput.addEventListener("change", () => pick(fileInput.files[0]));
+  drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+
+  const overlay = $("overlay");
+  let dragDepth = 0;
+  window.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; overlay.classList.add("on"); });
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; overlay.classList.remove("on"); } });
+  window.addEventListener("drop", (e) => {
+    e.preventDefault(); dragDepth = 0; overlay.classList.remove("on");
+    if (location.hash.startsWith("#/api")) location.hash = "#/";
+    pick(e.dataTransfer.files[0]);
+  });
+
+  function bytesToBase64(bytes) {
+    const CH = 0x8000; let bin = "";
+    for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+    return btoa(bin);
+  }
+  function encodedBytes(value) {
+    const clean = value.trim();
+    if (encodedFormat.value === "hex") {
+      const hex = clean.replace(/^0x/i, "").replace(/[\s:_-]/g, "");
+      if (!hex || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) throw new Error("Enter an even number of valid hexadecimal digits.");
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      return bytes;
+    }
+    const base64 = clean.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+    if (!base64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new Error("Enter valid Base64 or hexadecimal bytecode.");
+    let binary; try { binary = atob(base64); } catch { throw new Error("Invalid Base64 bytecode."); }
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+  async function selectedBytes() {
+    if (inputMode === "encoded") return encodedBytes(encodedInput.value);
+    if (inputMode === "raw") return new TextEncoder().encode(rawInput.value);
+    if (!file) throw new Error("Choose a bytecode file first.");
+    return new Uint8Array(await file.arrayBuffer());
+  }
+  async function runEndpoint(disassemble = false) {
+    if (busy) return;
+    if (!hasSelectedInput()) return;
+    if (disassemble && !["luau", "auto"].includes($("dialect-select").value)) {
+      setStatus("Disassembly is currently available for Roblox Luau only.", "err");
+      return;
+    }
+    busy = true; updateActionButtons(); copyBtn.disabled = saveLuaBtn.disabled = saveLuauBtn.disabled = true;
+    setStatus(disassemble ? "Requesting disassembly" : "Decompiling", "busy");
+    const t0 = performance.now();
+    try {
+      const bytes = await selectedBytes();
+      if (!bytes.length) throw new Error("Empty bytecode input.");
+      if (bytes.length > MAX_BYTES) throw new Error("Input exceeds the 4 MB limit.");
+      const dialect = $("dialect-select").value;
+      const isStandardLua = dialect === "auto"
+        ? (bytes[0] === 0x1b && bytes[1] === 0x4c && (bytes[2] === 0x75 || bytes[2] === 0x4a))
+        : dialect !== "luau";
+      outputExt = isStandardLua ? ".lua" : ".luau";
+      const options = {
+        renamingType: renamingSelect.value === "heuristic" ? "INFER" : "RAW",
+        upvalueComment: true,
+        upvalueCommentInline: false,
+        lineDefinedComment: true,
+        resolveUnicode: true,
+        parameterTypeAnnotations: true
+      };
+      let endpoint, init;
+      if (disassemble) {
+        if (dialect !== "luau" && dialect !== "auto") throw new Error("Disassembly is currently available for Roblox Luau only.");
+        endpoint = "/api/disassemble";
+        init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bytecodeBase64: bytesToBase64(bytes), dialect }) };
+      } else {
+        endpoint = "/api/decompile";
+        init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ script: bytesToBase64(bytes), dialect, options }) };
+      }
+      const res = await fetch(apiUrl(endpoint), init);
+      const responseText = await res.text();
+      if (!res.ok) {
+        let serverMessage = responseText.slice(0, 240);
+        try {
+          const errorPayload = JSON.parse(responseText);
+          if (typeof errorPayload.error === "string") serverMessage = errorPayload.error;
+          else if (typeof errorPayload.detail === "string") serverMessage = errorPayload.detail;
+        } catch (_) { /* Keep the plain-text response for older API versions. */ }
+        if (res.status === 429) {
+          const retryAfter = Number(res.headers.get("Retry-After") || 0);
+          const wait = retryAfter > 0 ? ` Try again in about ${retryAfter} seconds.` : " Wait briefly and retry.";
+          throw new Error(`Too many requests. ${serverMessage}.${wait}`);
+        }
+        if (res.status === 503) throw new Error(`Decompiler temporarily unavailable. ${serverMessage}`);
+        if (res.status === 502 || res.status === 504) throw new Error(`Decompiler engine failed or timed out. ${serverMessage}`);
+        if (res.status === 422 || res.status === 400) throw new Error(`Invalid or unsupported bytecode. ${serverMessage}`);
+        throw new Error(`Server error (${res.status}). ${serverMessage}`);
+      }
+      let resultText = responseText;
+      if (!disassemble) {
+        try {
+          const payload = JSON.parse(responseText);
+          if (payload && typeof payload.data === "string") resultText = payload.data;
+          else if (payload && typeof payload.output === "string") resultText = payload.output;
+          else if (payload && typeof payload.error === "string") throw new Error(payload.error);
+        } catch (parseErr) {
+          if (parseErr instanceof Error && parseErr.message !== "Unexpected end of JSON input") throw parseErr;
+          /* retain plain-text responses for compatibility */
+        }
+      }
+      const ms = performance.now() - t0, lines = resultText.split(/\r?\n/).length;
+      outputText = resultText; render(resultText); showStats(bytes.length, lines, ms);
+      if (!disassemble) {
+        history.unshift({ name: inputMode === "encoded" ? "Pasted bytecode" : (file?.name || "Bytecode"), text: resultText, lines, bytes: bytes.length, ms });
+        if (history.length > 8) history.pop();
+        renderHistory();
+      }
+      copyBtn.disabled = saveLuaBtn.disabled = false;
+      setStatus("Done", "ok");
+    } catch (err) {
+      setStatus(err instanceof TypeError ? "Request blocked. Check the API origin and CORS settings." : err.message, "err");
+    } finally {
+      busy = false;
+      updateActionButtons();
+    }
+  }
+  async function decompile() { return runEndpoint(false); }
+  goBtn.addEventListener("click", decompile);
+  disassembleBtn.addEventListener("click", () => runEndpoint(true));
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("view-dash").hidden) { e.preventDefault(); decompile(); }
+  });
+
+  /* ---------- output actions ---------- */
+  wrapBtn.addEventListener("click", () => {
+    const on = codeEl.classList.toggle("wrap");
+    wrapBtn.setAttribute("aria-pressed", String(on));
+  });
+  async function copyText(text, done) {
+    try { await navigator.clipboard.writeText(text); done(true); } catch { done(false); }
+  }
+  copyBtn.addEventListener("click", () => copyText(outputText, (ok) =>
+    setStatus(ok ? "Copied" : "Copy failed. Select the output manually.", ok ? "ok" : "err")));
+  function saveOutput(extension) {
+    const baseName = inputMode === "encoded" || inputMode === "raw" ? "script" : (file ? file.name.replace(/\.[^.]+$/, "") : "script");
+    const url = URL.createObjectURL(new Blob([outputText], { type: "text/plain;charset=utf-8" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: baseName + extension });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  saveLuaBtn.addEventListener("click", () => saveOutput(".lua"));
+  saveLuauBtn.addEventListener("click", () => saveOutput(".luau"));
+  document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", () => {
+    copyText($(b.dataset.copy).textContent, (ok) => {
+      const prev = b.textContent; b.textContent = ok ? "Copied" : "Failed";
+      setTimeout(() => (b.textContent = prev), 1200);
+    });
+  }));
+
+  $("dialect-select").addEventListener("change", () => {
+    const d = $("dialect-select").value;
+    $("output-format").textContent = d === "luau" ? "Luau (.luau) — Roblox" : d === "auto" ? "Auto detected (.lua / .luau)" : "Lua source (.lua)";
+    updateActionButtons();
+  });
+  setInputMode("file");
+
+
+  /* ---------- ReleaseLuau obfuscator ---------- */
+  const releaseSource = $("release-source"), releaseOutput = $("release-output");
+  const releaseBuild = $("release-build"), releaseCopy = $("release-copy"), releaseSave = $("release-save");
+  let releaseFilename = "obfuscated.luau";
+  async function refreshReleaseStatus() {
+    try {
+      const response = await fetch(apiUrl("/api/engines"));
+      const payload = await response.json();
+      const status = payload.release_luau || {};
+      $("release-status").textContent = status.available ? "Engine online" : "Engine not configured";
       $("release-status").className = "status " + (status.available ? "ok" : "err");
       $("release-build-info").textContent = status.available
         ? "Ready. Each build uses fresh server-generated entropy."

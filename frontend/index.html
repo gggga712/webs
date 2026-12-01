@@ -859,7 +859,13 @@ print(player.Name)
         body: JSON.stringify({source: releaseSource.value, filename: "script.luau", level: Number(document.querySelector('[data-obfuscation-level][aria-pressed="true"]')?.dataset.obfuscationLevel || 1), anti_tamper: $("release-antitamper").getAttribute("aria-pressed") === "true"})
       });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || payload.error || "ReleaseLuau build failed");
+      if (!response.ok) {
+        const detail = payload.detail;
+        const diagnostics = detail && typeof detail === "object" && Array.isArray(detail.diagnostics)
+          ? detail.diagnostics.map(d => "Line " + d.line + ", column " + d.column + ": " + d.message).join("\\n")
+          : (typeof detail === "string" ? detail : "");
+        throw new Error(diagnostics || (detail && detail.message) || payload.error || "ReleaseLuau build failed");
+      }
       if (typeof payload.data !== "string" || !payload.data.trim()) throw new Error("Engine returned empty output");
       releaseOutput.value = payload.data;
       releaseFilename = payload.filename || "obfuscated.luau";
@@ -877,33 +883,24 @@ print(player.Name)
     }
   });
   $("release-analyze").addEventListener("click", async () => {
-    if (!releaseSource.value.trim()) {
-      $("release-build-info").textContent = "Paste Luau source before checking compatibility.";
-      return;
-    }
-    const button = $("release-analyze");
-    const report = $("release-benchmark-result");
-    button.disabled = true;
-    button.textContent = "Checking…";
-    report.textContent = "Checking for syntax outside the current native compiler subset…";
+    if (!releaseSource.value.trim()) { $("release-build-info").textContent = "Paste Luau source before checking compatibility."; return; }
+    const button = $("release-analyze"), report = $("release-benchmark-result");
+    button.disabled = true; button.textContent = "Checking…";
+    report.textContent = "Running compiler AST and ReleaseLuau subset validation…";
     try {
       const response = await fetch(apiUrl("/api/obfuscate/analyze"), {
-        method: "POST",
-        headers: {"Content-Type":"application/json", "Accept":"application/json"},
+        method: "POST", headers: {"Content-Type":"application/json", "Accept":"application/json"},
         body: JSON.stringify({source: releaseSource.value, filename: "script.luau"})
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || payload.error || "Compatibility check failed");
-      report.textContent = JSON.stringify(payload.analysis, null, 2);
-      $("release-build-info").textContent = payload.analysis.status === "within_known_subset"
-        ? "Preflight passed · still validate the generated script in Roblox Studio"
-        : "Potentially unsupported syntax found · see the report before building";
-    } catch (error) {
-      report.textContent = "Compatibility check failed: " + error.message;
-    } finally {
-      button.disabled = false;
-      button.textContent = "Check Luau Compatibility";
-    }
+      const payload = await response.json(), result = payload.analysis || payload;
+      report.textContent = JSON.stringify(result, null, 2);
+      if (!response.ok || !result.compatible) {
+        const messages = (result.diagnostics || []).map(d => "Line " + d.line + ", column " + d.column + ": " + d.message).join("\\n");
+        throw new Error(messages || (payload.detail && payload.detail.message) || payload.detail || "Unsupported Luau syntax");
+      }
+      $("release-build-info").textContent = "Compatibility passed · AST: " + result.astValidation + " · test output in Roblox Studio.";
+    } catch (error) { $("release-build-info").textContent = error.message; }
+    finally { button.disabled = false; button.textContent = "Check Luau Compatibility"; }
   });
   $("release-benchmark").addEventListener("click", async () => {
     if (!releaseSource.value.trim()) {

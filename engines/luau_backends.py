@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from engines.semantic_naming import infer_semantic_names
+from engines.decompile_quality import assess_source_quality, is_suspicious_source
 
 
 def _engine_timeout() -> int:
@@ -164,37 +165,50 @@ def decompile_luau(
     filename: str | None = None,
     options: dict[str, Any] | None = None,
 ) -> str:
-    """Recover source with a native engine; never substitute diagnostic output."""
+    """Try every configured native backend and select the least-degraded output.
+
+    A successful process exit is not enough: native decompilers can emit source
+    with empty branches or empty function bodies after losing control flow.
+    Such candidates are recorded and another backend is tried.
+    """
     binaries: dict[str, tuple[str | None, Callable[[str, bytes], str]]] = {
         "jte": (_resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler"), _run_jte),
         "pumbaa": (_resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler"), _run_pumbaa),
     }
     failures: list[str] = []
+    candidates: list[tuple[int, int, str, str]] = []
     attempted = False
 
-    for engine in _engine_order():
+    for priority, engine in enumerate(_engine_order()):
         binary, runner = binaries[engine]
         if not binary:
             continue
         attempted = True
         try:
-            source = runner(binary, bytecode)
-            source = _reject_failure_text(source, engine)
-            naming = (options or {}).get("naming")
-            if isinstance(naming, dict):
-                mode = str(naming.get("mode", "heuristic"))
-            else:
-                mode = "heuristic" if (options or {}).get("renamingType") == "INFER" else "raw"
-            return infer_semantic_names(source, filename=filename, mode=mode)
+            source = _reject_failure_text(runner(binary, bytecode), engine)
+            quality = assess_source_quality(source)
+            if is_suspicious_source(source):
+                failures.append(
+                    f"{engine}: rejected degraded output (score={quality.score}; "
+                    + ", ".join(quality.warnings) + ")"
+                )
+                continue
+            candidates.append((quality.score, priority, engine, source))
         except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError, ValueError) as exc:
-            # Native parsers may expose malformed/truncated bytecode as ValueError.
-            # Treat it as an engine failure and try the next backend instead of
-            # leaking it as an API-level 422 client-input rejection.
             failures.append(f"{engine}: {type(exc).__name__}: {exc}")
+
+    if candidates:
+        _, _, selected_engine, source = min(candidates, key=lambda item: (item[0], item[1]))
+        naming = (options or {}).get("naming")
+        if isinstance(naming, dict):
+            mode = str(naming.get("mode", "heuristic"))
+        else:
+            mode = "heuristic" if (options or {}).get("renamingType") == "INFER" else "raw"
+        return infer_semantic_names(source, filename=filename, mode=mode)
 
     if failures:
         raise EngineExecutionError(
-            "All installed Luau decompilers failed: " + " | ".join(failures)
+            "No native Luau decompiler produced acceptable source: " + " | ".join(failures)
         )
     if not attempted:
         raise EngineUnavailableError(

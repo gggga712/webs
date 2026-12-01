@@ -10,7 +10,7 @@ def test_removes_comments_but_preserves_strings_and_newlines():
     assert '[=[-- keep too]=]' in output
     assert "remove me" not in output
     assert output.count("\n") >= 2
-    assert stats == {"commentsRemoved": 1, "numbersMasked": 0}
+    assert stats == {"commentsRemoved": 1, "numbersMasked": 0, "stringsEncoded": 0}
 
 
 def test_masks_numbers_without_touching_strings_or_comments():

@@ -509,6 +509,8 @@ def _instruction_jump_target(insn: DecodedInstruction) -> Optional[int]:
     """Return a branch destination in raw Luau word-PC coordinates."""
     if insn.name == "JUMPX":
         displacement = insn.e
+    elif insn.name in {"FASTCALL", "FASTCALL1", "FASTCALL2", "FASTCALL2K", "FASTCALL3", "FASTPCALL", "FINCONSTRUCT"}:
+        displacement = insn.c
     elif insn.name == "LOADB":
         if insn.c == 0:
             return None
@@ -526,6 +528,8 @@ def build_cfg(bc: "Bytecode") -> dict:
         "FORNPREP", "FORNLOOP", "FORGLOOP",
         "JUMPXEQKNIL", "JUMPXEQKB", "JUMPXEQKN", "JUMPXEQKS",
         "CMPPROTO",
+        "FASTCALL", "FASTCALL1", "FASTCALL2", "FASTCALL2K", "FASTCALL3",
+        "FASTPCALL", "FINCONSTRUCT",
     }
     unconditional_jumps = {
         "JUMP", "JUMPBACK", "JUMPX",

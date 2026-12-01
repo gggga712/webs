@@ -38,3 +38,10 @@ def test_rejects_empty_or_oversized_source():
 def test_options_must_be_boolean():
     with pytest.raises(SourceTransformError, match="booleans"):
         transform_luau_source("return 1", minify="yes")
+
+
+def test_encodes_simple_strings_and_preserves_escaped_strings():
+    output, stats = transform_luau_source('local a = "hello"\nlocal b = "line\\nnext"', encode_strings=True)
+    assert 'string.char(104,101,108,108,111)' in output
+    assert '"line\\nnext"' in output
+    assert stats["stringsEncoded"] == 1

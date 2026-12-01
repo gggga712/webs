@@ -37,7 +37,7 @@ Decompiler output is best-effort. It is not guaranteed to reproduce the original
 
 ### ReleaseLuau input compatibility
 
-The native ReleaseLuau obfuscator currently supports a deliberately small source subset: single-variable `local` assignments, arithmetic/comparisons, concatenation, global calls, property reads, colon-method calls, literals, and `return`. It does **not** yet implement general Luau control flow (`if`, loops), functions/closures, table constructors/indexing, type annotations, or compound assignments. The UI's **Check Luau Compatibility** action calls `POST /api/obfuscate/analyze`, a heuristic preflight only; the native compiler remains authoritative. A passing preflight is not a compile guarantee. Run generated code in Roblox Studio before use.
+The native ReleaseLuau obfuscator currently supports a deliberately small source subset: single-variable `local` assignments, arithmetic/comparisons, concatenation, global calls, property reads, colon-method calls, literals, and `return`. It does **not** yet implement general Luau control flow (`if`, loops), functions/closures, table constructors/indexing, type annotations, or compound assignments. The UI's **Check Luau Compatibility** action calls `POST /api/obfuscate/analyze`. The endpoint optionally validates syntax with the official `luau-compile` compiler, then uses the native ReleaseLuau parser as the authoritative supported-subset gate. It rejects unsupported source before obfuscation; a passing check is still not a runtime-equivalence guarantee. Run generated code in Roblox Studio before use.
 
 ## Architecture
 

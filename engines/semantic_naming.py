@@ -258,9 +258,9 @@ def _rename_generated_local_aliases(source: str) -> str:
     # Decompiled control-flow often splits a local's declaration from its
     # value assignment (for example: local _v3; if player then _v3 = player.Character
     # else _v3 = nil end). Infer only a single unambiguous known property source.
-    for declaration in re.finditer(r"(?m)^\\s*local\\s+(_v[0-9]+)\\s*(?:--.*)?$", source):
+    for declaration in re.finditer(r"(?m)^\s*local\s+(_v[0-9]+)\s*(?:--.*)?$", source):
         old = declaration.group(1)
-        if len(re.findall(rf"(?m)^\\s*local\\s+{re.escape(old)}\\b", source)) != 1:
+        if len(re.findall(rf"(?m)^\s*local\s+{re.escape(old)}\b", source)) != 1:
             continue
         for property_name, inferred in (
             ("LocalPlayer", "localPlayer"),
@@ -269,7 +269,7 @@ def _rename_generated_local_aliases(source: str) -> str:
             ("engineInterface", "engineInterface"),
         ):
             assignments = re.findall(
-                rf"(?m)^\\s*{re.escape(old)}\\s*=\\s*_[A-Za-z0-9_]+\\.{property_name}\\b",
+                rf"(?m)^\s*{re.escape(old)}\s*=\s*_[A-Za-z0-9_]+\.{property_name}\b",
                 source,
             )
             if len(assignments) == 1:

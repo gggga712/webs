@@ -830,15 +830,10 @@
   }
   refreshReleaseStatus();
   $("release-sample").addEventListener("click", () => {
-    releaseSource.value = `-- Xynx Obfuscator sample
+    releaseSource.value = `-- Xynx Obfuscator sample (supported subset)
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
-
-local function greet(name)
-    return "Hello, " .. name
-end
-
-print(greet(player and player.Name or "Roblox"))
+print(player.Name)
 `;
     releaseSource.focus();
     $("release-build-info").textContent = "Sample loaded. Review or edit it, then press Obfuscate.";

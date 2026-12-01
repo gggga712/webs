@@ -141,6 +141,7 @@ Base URL: `https://xynxdecompile.vercel.app`
 | `/api/clean` | POST | Offline Luau source cleanup |
 | `/api/compile` | POST | Luau compilation, if `luau-compile` is installed |
 | `/api/obfuscate` | POST | ReleaseLuau source obfuscation |
+| `/api/obfuscate/prometheus` | POST | Prometheus AST-based LuaU obfuscation (Weak / Medium / Strong) |
 | `/upload` | POST | Multipart bytecode upload and decompilation |
 
 Supported dialect identifiers: `auto`, `luau`, `lua51`, `lua52`, `lua53`, `lua54`, `lua55`, `luajit`.
@@ -363,6 +364,8 @@ Railway's deployment manifests use `Dockerfile.http` and `/health` as the health
 | `XYNX_ENGINE_TIMEOUT` | `120` | Native engine timeout in seconds (clamped to 10–300) |
 | `MAX_BYTECODE_BYTES` | application default | Maximum accepted bytecode size |
 | `REDIS_URL` | unset | Optional shared Redis coordination |
+| `PROMETHEUS_LUA_DIR` | `/opt/prometheus` | Optional Prometheus source directory override |
+| `PROMETHEUS_LUAJIT_BIN` | `luajit` lookup | Optional LuaJIT executable override |
 
 Do not assume that an environment variable is configured in every deployment. Inspect deployment settings and `/api/engines` when diagnosing availability.
 

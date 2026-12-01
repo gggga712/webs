@@ -181,12 +181,217 @@ def _rename_mock_module_parameter(source: str, module_name: str) -> str:
     return source
 
 
+def _code_tokens(source: str) -> list[tuple[str, int, int]]:
+    """Tokenize identifiers/punctuation while skipping comments and literals."""
+    tokens: list[tuple[str, int, int]] = []
+    i = 0
+    size = len(source)
+    while i < size:
+        if source[i].isspace():
+            i += 1
+            continue
+        if source.startswith("--", i):
+            long_start = i + 2
+            j = long_start
+            while j < size and source[j] == "=":
+                j += 1
+            if j < size and source[j] == "[":
+                close = "]" + ("=" * (j - long_start)) + "]"
+                end = source.find(close, j + 1)
+                i = size if end < 0 else end + len(close)
+            else:
+                end = source.find("\n", i + 2)
+                i = size if end < 0 else end
+            continue
+        if source[i] in ("'", '"'):
+            quote = source[i]
+            i += 1
+            while i < size:
+                if source[i] == "\\":
+                    i = min(size, i + 2)
+                elif source[i] == quote:
+                    i += 1
+                    break
+                else:
+                    i += 1
+            continue
+        if source[i] == "[":
+            j = i + 1
+            while j < size and source[j] == "=":
+                j += 1
+            if j < size and source[j] == "[":
+                close = "]" + ("=" * (j - i - 1)) + "]"
+                end = source.find(close, j + 1)
+                i = size if end < 0 else end + len(close)
+                continue
+        start = i
+        ch = source[i]
+        if ch == "_" or ch.isalpha():
+            i += 1
+            while i < size and (source[i] == "_" or source[i].isalnum()):
+                i += 1
+            tokens.append((source[start:i], start, i))
+        else:
+            i += 1
+            tokens.append((ch, start, i))
+    return tokens
+
+
+def _has_local_binding(source: str, name: str) -> bool:
+    escaped = re.escape(name)
+    return bool(
+        re.search(rf"\blocal\s+(?:function\s+)?{escaped}\b", source)
+        or re.search(rf"\bfunction\s*[^(]*\(\s*[^)]*\b{escaped}\b", source)
+    )
+
+
+def _rename_generated_local_aliases(source: str) -> str:
+    """Rename generated locals only when their initializer proves the role."""
+    service = re.compile(
+        r"(?m)^\s*local\s+(?P<name>_v[0-9]+)\s*=\s*"
+        r"game\s*:\s*GetService\s*\(\s*(['\"])(?P<service>[A-Za-z_][A-Za-z0-9_]*)\2\s*\)\s*;?\s*$"
+    )
+    candidates: list[tuple[str, str]] = [
+        (match.group("name"), match.group("service"))
+        for match in service.finditer(source)
+    ]
+    # Decompiled control-flow often splits a local's declaration from its
+    # value assignment (for example: local _v3; if player then _v3 = player.Character
+    # else _v3 = nil end). Infer only a single unambiguous known property source.
+    for declaration in re.finditer(r"(?m)^\s*local\s+(_v[0-9]+)\s*(?:--.*)?$", source):
+        old = declaration.group(1)
+        if len(re.findall(rf"(?m)^\s*local\s+{re.escape(old)}\b", source)) != 1:
+            continue
+        for property_name, inferred in (
+            ("LocalPlayer", "localPlayer"),
+            ("Character", "character"),
+            ("FindFirstChildOfClass", "findFirstChildOfClass"),
+            ("engineInterface", "engineInterface"),
+        ):
+            assignments = re.findall(
+                rf"(?m)^\s*{re.escape(old)}\s*=\s*_[A-Za-z0-9_]+\.{property_name}\b",
+                source,
+            )
+            if len(assignments) == 1:
+                candidates.append((old, inferred))
+                break
+
+    alias_patterns = (
+        (re.compile(r"(?m)^\s*local\s+(_v[0-9]+)\s*=\s*_[A-Za-z0-9_]+\.LocalPlayer\s*;?\s*$"), "localPlayer"),
+        (re.compile(r"(?m)^\s*local\s+(_v[0-9]+)\s*=\s*_[A-Za-z0-9_]+\.Character\s*;?\s*$"), "character"),
+        (re.compile(r"(?m)^\s*local\s+(_v[0-9]+)\s*=\s*_[A-Za-z0-9_]+\.engineInterface\s*;?\s*$"), "engineInterface"),
+        (re.compile(r"(?m)^\s*local\s+(_v[0-9]+)\s*=\s*_[A-Za-z0-9_]+\.FindFirstChildOfClass\s*;?\s*$"), "findFirstChildOfClass"),
+    )
+    for pattern, inferred in alias_patterns:
+        candidates.extend((match.group(1), inferred) for match in pattern.finditer(source))
+
+    seen: set[str] = set()
+    for old, new in candidates:
+        if old in seen or old == new:
+            continue
+        seen.add(old)
+        declarations = len(re.findall(rf"(?m)^\s*local\s+{re.escape(old)}\b", source))
+        if declarations != 1 or _has_local_binding(source, new):
+            continue
+        source = _replace_identifier_tokens(source, old, new)
+    return source
+
+
+def _matching_function_end(tokens: list[tuple[str, int, int]], close_paren: int) -> int | None:
+    """Find a function's matching end, accounting for nested Luau blocks."""
+    stack = ["function"]
+    i = close_paren + 1
+    while i < len(tokens):
+        value = tokens[i][0]
+        if value == "function":
+            stack.append("function")
+        elif value == "if":
+            stack.append("if")
+        elif value in {"for", "while"}:
+            stack.append("loop_pending")
+        elif value == "repeat":
+            stack.append("repeat")
+        elif value == "do":
+            if stack and stack[-1] == "loop_pending":
+                stack[-1] = "loop"
+            else:
+                stack.append("do")
+        elif value == "end":
+            if stack and stack[-1] != "repeat":
+                stack.pop()
+                if not stack:
+                    return i
+        elif value == "until":
+            if stack and stack[-1] == "repeat":
+                stack.pop()
+        i += 1
+    return None
+
+
+def _rename_returned_record_function_parameters(source: str) -> str:
+    """Infer state parameters in returned update/cleanup record functions."""
+    tokens = _code_tokens(source)
+    replacements: list[tuple[int, int, str, str]] = []
+    for i, (value, _, _) in enumerate(tokens):
+        if value != "function" or i < 2:
+            continue
+        if tokens[i - 1][0] != "=" or not re.fullmatch(r"[A-Za-z_]\w*", tokens[i - 2][0]):
+            continue
+        field_name = tokens[i - 2][0]
+        if field_name not in {"update", "cleanDirty"}:
+            continue
+        if i + 3 >= len(tokens) or tokens[i + 1][0] != "(" or tokens[i + 3][0] != ")":
+            continue
+        parameter = tokens[i + 2][0]
+        if not re.fullmatch(r"_p[0-9]+", parameter):
+            continue
+        end_index = _matching_function_end(tokens, i + 3)
+        if end_index is None:
+            continue
+        body_tokens = tokens[i + 4:end_index]
+        has_engine_interface = any(
+            body_tokens[j][0] == "." and j + 1 < len(body_tokens)
+            and body_tokens[j + 1][0] == "engineInterface"
+            for j in range(len(body_tokens))
+        )
+        if not has_engine_interface:
+            continue
+
+        body_start, body_end = tokens[i][1], tokens[end_index][2]
+        body = source[body_start:body_end]
+        if re.search(rf"\blocal\s+(?:function\s+)?{re.escape(parameter)}\b", body):
+            continue
+        nested_functions = [token for token in _code_tokens(body) if token[0] == "function"]
+        if len(nested_functions) > 1:
+            nested_has_shadow = False
+            nested_tokens = _code_tokens(body)
+            for k, token in enumerate(nested_tokens):
+                if token[0] == "function" and k + 3 < len(nested_tokens):
+                    if nested_tokens[k + 1][0] == "(" and nested_tokens[k + 2][0] == parameter:
+                        nested_has_shadow = True
+                        break
+            if nested_has_shadow:
+                continue
+        replacements.append((body_start, body_end, parameter, "state"))
+
+    for start, end, old, new in reversed(replacements):
+        body = source[start:end]
+        if _has_local_binding(body[len("function"):], new):
+            continue
+        body = _replace_identifier_tokens(body, old, new)
+        source = source[:start] + body + source[end:]
+    return source
+
+
 def infer_semantic_names(source: str, filename: str | None = None, mode: str = "heuristic") -> str:
     """Apply narrowly scoped naming rules supported by the decompiled source."""
     if not isinstance(source, str) or not source or mode in {"raw", "debug-like", "off"}:
         return source
     if mode not in {"heuristic", "infer"}:
         return source
+
+    source = _rename_generated_local_aliases(source)
+    source = _rename_returned_record_function_parameters(source)
 
     # A Script Path comment is stronger than an upload filename such as
     # "script.luau"; explicit user filename is the fallback.

@@ -106,3 +106,69 @@ return _t0
     result = infer_semantic_names(source)
     assert "local CommonUtils = {}" in result
     assert "function CommonUtils:mock(_p0)" in result
+
+
+
+ENGINE_INTERFACE = """-- Script Path: game:GetService("StarterPlayer").PlayerModule.EngineInterface
+local _v0 = game:GetService("Players")
+require(script.Parent.Types)
+return {update = function(_p0)
+  local _v1 = _p0.engineInterface
+  local _v2 = _v0.LocalPlayer
+  local _v3
+  if _v2 then
+    _v3 = _v2.Character
+  else
+    _v3 = nil
+  end
+  local _v4
+  if _v3 then
+    _v4 = _v3.FindFirstChildOfClass
+  else
+    _v4 = nil
+  end
+  if not (_v2 == _v1.player and _v3 == _v1.character and _v4 == _v1.humanoid) then
+    _v1.player = _v2
+    _v1.character = _v3
+    _v1.humanoid = _v4
+    _v1.characterChanged = true
+  end
+end, cleanDirty = function(_p0)
+  _p0.engineInterface.characterChanged = false
+end}
+"""
+
+
+def test_engine_interface_infers_service_aliases_and_callback_state():
+    result = infer_semantic_names(ENGINE_INTERFACE)
+    assert 'local Players = game:GetService("Players")' in result
+    assert "local engineInterface = state.engineInterface" in result
+    assert "local localPlayer = Players.LocalPlayer" in result
+    assert "local character" in result
+    assert "local findFirstChildOfClass" in result
+    assert "function(state)" in result
+    assert "state.engineInterface.characterChanged = false" in result
+    assert "_v0" not in result
+    assert "_v1" not in result
+    assert "_v2" not in result
+    assert "_v3" not in result
+    assert "_v4" not in result
+    assert "_p0" not in result
+
+
+def test_engine_interface_naming_does_not_change_strings_comments_or_raw_mode():
+    result = infer_semantic_names(ENGINE_INTERFACE)
+    assert '-- Script Path: game:GetService("StarterPlayer").PlayerModule.EngineInterface' in result
+    assert 'require(script.Parent.Types)' in result
+    assert infer_semantic_names(ENGINE_INTERFACE, mode="raw") == ENGINE_INTERFACE
+
+
+def test_alias_naming_does_not_overwrite_existing_semantic_locals():
+    source = """-- Script Path: game:GetService("StarterPlayer").PlayerModule.EngineInterface
+local Players = {}
+local _v0 = game:GetService("Players")
+return _v0
+"""
+    result = infer_semantic_names(source)
+    assert "local Players = {}" in result
+    assert 'local _v0 = game:GetService("Players")' in result

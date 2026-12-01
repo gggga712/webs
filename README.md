@@ -1,135 +1,214 @@
 # Xynx Decompiler
 
-**Xynx** is a multi-format bytecode decompiler for **Roblox Luau**, **standard Lua 5.1–5.5**, and **LuaJIT 2.0/2.1**. It emits `.luau` for Roblox Luau and `.lua` for standard Lua / LuaJIT.
+**Xynx** — multi-format bytecode decompiler for **Roblox Luau**, **standard Lua 5.1–5.5**, and **LuaJIT 2.0/2.1**. Output is emitted as `.luau` for Roblox Luau and `.lua` for standard Lua / LuaJIT.
+
+[![Python tests](https://github.com/gggga712/xynx.decompile/actions/workflows/tests.yml/badge.svg)](https://github.com/gggga712/xynx.decompile/actions/workflows/tests.yml)
+[![Native engine regression](https://github.com/gggga712/xynx.decompile/actions/workflows/native-engine-regression.yml/badge.svg)](https://github.com/gggga712/xynx.decompile/actions/workflows/native-engine-regression.yml)
+[![Vercel native container](https://github.com/gggga712/xynx.decompile/actions/workflows/vercel-native-container.yml/badge.svg)](https://github.com/gggga712/xynx.decompile/actions/workflows/vercel-native-container.yml)
+
+**Production:** [xynxdecompile.vercel.app](https://xynxdecompile.vercel.app) · [xynx.site](https://xynx.site) · [www.xynx.site](https://www.xynx.site)
+
+---
+
+## Overview
+
+Xynx accepts compiled bytecode and delegates source recovery to native decompiler engines. Its Python parser provides Luau bytecode parsing, disassembly, CFG inspection, and conservative SSA-related analysis; it is **not** a substitute source decompiler.
+
+The project separates three concerns:
+
+- **Native source recovery:** JTE and PumbaaDev.
+- **Python analysis:** bytecode parsing, disassembly, CFG and SSA-related reports.
+- **Source obfuscation:** ReleaseLuau, a separate C++17 VM obfuscator with a deliberately limited input-language subset.
+
+Decompiler output is best-effort. It is not guaranteed to reproduce the original source text, comments, formatting, local variable names, or every control-flow construct.
 
 ## Features
 
-- Multi-engine architecture: JTE, PumbaaDev, and the Xynx Python fallback.
-- Luau bytecode parsing and disassembly, including opcode and AUX-word handling.
-- Analysis endpoints for control-flow graphs (CFG) and SSA output.
-- Web UI and REST API.
-- Vercel deployment for the Python backend; Docker / Railway deployment for native decompiler engines.
-- Separate **ReleaseLuau C++17 VM obfuscator** for a deliberately limited source-language subset.
+- Roblox Luau bytecode decompilation through native engines.
+- Standard Lua 5.1–5.5 and LuaJIT 2.0/2.1 through JTE when that binary is installed.
+- Luau bytecode parsing and disassembly, including instruction AUX-word handling.
+- CFG and conservative register SSA analysis endpoints.
+- Heuristic semantic naming for selected, recognizable module/class patterns.
+- FastAPI backend and browser frontend.
+- Vercel native-container and Docker/Railway deployment configurations.
+- Optional Redis-backed coordination for deployments configured with `REDIS_URL`.
+- Separate ReleaseLuau source-obfuscation endpoint.
 
-## Architecture overview
-
-The decompiler pipeline is organized around these stages:
+## Architecture
 
 ```text
-Bytecode
-   |
-   v
-Parse header, strings, prototypes, constants and instructions
-   |
-   v
-Decode instructions and AUX words
-   |
-   v
-Build basic blocks and control-flow graph (CFG)
-   |
-   v
-Run bytecode analysis / SSA representation
-   |
-   v
-Recover expressions and control-flow regions where supported
-   |
-   v
-Emit readable Luau or Lua source
+.luau / .lua bytecode
+        |
+        v
+ Input validation and dialect detection
+        |
+        +------------------------------+
+        |                              |
+        v                              v
+ Native source recovery          Python analysis
+        |                              |
+   +----+----+                    +----+----+
+   |         |                    |         |
+  JTE     PumbaaDev              Parser    CFG / SSA
+   |         |                    |         |
+   +----+----+                    +----+----+
+        |
+        v
+  .luau / .lua source
 ```
 
-This is an architectural overview, not a claim that every stage is a complete production-grade SSA reconstruction for every bytecode version. Exact recovery depends on the selected engine, bytecode version, and available debug metadata.
+The Python analysis path does not claim to recover source. The native engines are pinned to upstream revisions in the container build; see [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md).
 
-## Decompiler engines
+## Native engines
 
-| Engine | Languages / formats | Role |
+| Engine | Formats | Role |
 |---|---|---|
-| **JTE (Rust)** | Lua 5.1–5.5, LuaJIT 2.0/2.1, Luau versions supported by the pinned upstream build | Primary native engine where installed |
-| **PumbaaDev** | Roblox Luau versions supported by the pinned upstream build (documented v3–v9 range) | Native Luau fallback |
-| **Xynx Python** | Roblox Luau analysis and fallback | Python backend, including Vercel |
+| **JTE (Rust)** | Lua 5.1–5.5, LuaJIT 2.0/2.1, Luau v3–v14 (upstream documented range) | Primary native engine |
+| **PumbaaDev (Rust)** | Luau v3–v9 (upstream documented range) | Secondary Luau engine |
+| **Xynx Python** | Luau structural parsing and analysis | Parser/disassembler; no source recovery |
 
-Luau engine order can be configured with:
+Luau engine order is controlled by `XYNX_LUAU_ENGINE_ORDER`. The default is:
 
 ```bash
-XYNX_LUAU_ENGINE_ORDER=jte,pumbaa,python
+XYNX_LUAU_ENGINE_ORDER=jte,pumbaa
 ```
 
-The standard Lua / LuaJIT paths require the JTE native executable. See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for upstream revisions and licenses, and [docs/engine-research/LUAU_ENGINE_RESEARCH.md](./docs/engine-research/LUAU_ENGINE_RESEARCH.md) for the comparison and roadmap.
+Only installed native engines can be selected. Standard Lua and LuaJIT source recovery requires the JTE executable. Upstream version ranges describe documented engine support, not a guarantee that every Roblox client build or opcode variant decompiles perfectly.
 
-## CFG and SSA analysis
+### Engine status
 
-The analysis pipeline exposes CFG and SSA-related representations through the API. The intended compiler-analysis concepts are:
+Check the actual deployment rather than assuming that a binary is installed:
 
-1. **CFG construction:** identify leaders, jump targets, fall-through edges, and terminators. AUX words belonging to instructions such as `GETIMPORT`, `GETTABLEKS`, and `NAMECALL` must not be decoded as standalone instructions.
-2. **Dominators:** compute immediate dominators for reachable basic blocks.
-3. **Dominance frontiers:** identify where definitions from different paths can meet.
-4. **Phi placement and renaming:** represent merged register values and versioned definitions.
-5. **Expression recovery:** fold safe, single-use expressions while preserving side effects.
-6. **Control-flow recovery:** reconstruct structured branches and loops where the bytecode graph permits it; irreducible flow may require lower-level output.
+```bash
+curl -fsS https://xynxdecompile.vercel.app/api/engines
+```
 
-These are analysis concepts and goals; do not assume every optimization or structuring pass is fully implemented for all opcodes and bytecode versions.
+The response reports JTE, PumbaaDev, Python analysis capability, and Lua-family engine availability.
 
-## Luau opcode families
+## Semantic naming
 
-The parser/disassembler recognizes opcode families including:
+Luau bytecode normally does not preserve original local variable names unless debug information is present. Xynx therefore cannot promise recovery of stripped names.
 
-| Category | Examples |
+The native adapter supports naming options:
+
+| Mode | Behavior |
 |---|---|
-| Constants and moves | `LOADNIL`, `LOADB`, `LOADN`, `LOADK`, `MOVE` |
-| Globals and upvalues | `GETGLOBAL`, `SETGLOBAL`, `GETUPVAL`, `SETUPVAL` |
-| Imports and tables | `GETIMPORT`, `GETTABLE`, `GETTABLEKS`, `SETTABLE`, `NEWTABLE`, `SETLIST` |
-| Arithmetic | `ADD`–`POW`, `ADDK`–`POWK`, `IDIV`, `IDIVK` |
-| Calls and closures | `CALL`, `NAMECALL`, `FASTCALL*`, `NEWCLOSURE`, `DUPCLOSURE`, `CAPTURE` |
-| Branches | `JUMP*`, `JUMPIF*`, `JUMPXEQK*` |
-| Loops | `FORNPREP`, `FORNLOOP`, `FORGPREP*`, `FORGLOOP` |
-| Returns and varargs | `RETURN`, `GETVARARGS`, `PREPVARARGS` |
+| `raw` | Preserve engine-generated names |
+| `heuristic` | Apply conservative semantic naming where a recognized pattern provides enough evidence |
+| `off` | Disable the semantic naming pass |
 
-Opcode availability and encoding vary by Luau bytecode version. Recognition in the parser does not imply complete decompilation support for every opcode.
+Example:
+
+```json
+{
+  "script": "<base64-bytecode>",
+  "dialect": "luau",
+  "options": {
+    "naming": { "mode": "heuristic" }
+  }
+}
+```
+
+Heuristics are intentionally conservative. They do not rename every register, infer arbitrary domain-specific names, or reconstruct stripped debug symbols. See [engines/semantic_naming.py](./engines/semantic_naming.py).
 
 ## API
 
-| Endpoint | Method | Description |
-|---|---|---|
-| `/` | GET | Web interface |
-| `/health` | GET | Health and backend status |
-| `/languages` | GET | Supported dialects |
-| `/api/engines` | GET | Engine availability |
+Base URL: `https://xynxdecompile.vercel.app`
+
+| Endpoint | Method | Purpose |
+|---|---:|---|
+| `/` | GET | Frontend / web interface |
+| `/health` | GET | Backend health and status |
+| `/languages` | GET | Supported dialects and endpoint catalog |
+| `/api/engines` | GET | Native engine availability |
 | `/decompile` | POST | Main decompile endpoint |
-| `/v1/decompile` | POST | Versioned Base64 JSON input, plain-text source output |
-| `/api/decompile` | POST | Queued JSON decompile |
-| `/luau/decompile` | POST | Luau decompile |
-| `/lua/decompile` | POST | Standard Lua / LuaJIT decompile |
-| `/api/disassemble` | POST | Disassembly |
-| `/api/cfg` | POST | Control-flow graph |
-| `/api/ssa` | POST | SSA analysis representation |
-| `/api/clean` | POST | Offline source cleanup |
-| `/api/compile` | POST | Luau compilation when `luau-compile` is installed |
-| `/api/obfuscate` | POST | ReleaseLuau C++ VM obfuscation |
+| `/v1/decompile` | POST | Plain-text decompile response; Base64 JSON supported |
+| `/v4/decompile` | POST | Decompile alias |
+| `/bytefall/decompile` | POST | Decompile alias |
+| `/api/decompile` | POST | JSON decompile API |
+| `/xapi/decompile` | POST | JSON decompile alias |
+| `/luau/decompile` | POST | Luau-only decompilation |
+| `/lua/decompile` | POST | Standard Lua / LuaJIT decompilation |
+| `/konstant/decompile` | POST | Bytecode decompile alias |
+| `/api/disassemble` | POST | Luau disassembly |
+| `/api/cfg` | POST | CFG analysis |
+| `/api/ssa` | POST | Conservative SSA and type-metadata report |
+| `/api/clean` | POST | Offline Luau source cleanup |
+| `/api/compile` | POST | Luau compilation, if `luau-compile` is installed |
+| `/api/obfuscate` | POST | ReleaseLuau source obfuscation |
+| `/upload` | POST | Multipart bytecode upload and decompilation |
 
-Supported dialect values: `auto`, `luau`, `lua51`, `lua52`, `lua53`, `lua54`, `lua55`, `luajit`.
+Supported dialect identifiers: `auto`, `luau`, `lua51`, `lua52`, `lua53`, `lua54`, `lua55`, `luajit`.
 
-### Example request
+### Decompile a Base64 bytecode payload
 
 ```bash
-curl -X POST https://xynxdecompile.vercel.app/decompile \
+BYTECODE_BASE64="$(base64 -w0 script.luac)"
+
+curl -X POST "https://xynxdecompile.vercel.app/v1/decompile" \
   -H "Content-Type: application/json" \
-  -d '{
-    "script": "<base64-bytecode>",
-    "dialect": "luau",
-    "options": {
-      "naming": { "mode": "heuristic" }
-    }
-  }'
+  -H "Accept: text/plain" \
+  -d "{\"script\":\"${BYTECODE_BASE64}\",\"dialect\":\"luau\",\"options\":{\"naming\":{\"mode\":\"heuristic\"}}}"
 ```
+
+The V1 endpoint returns source as **plain text**, not a JSON `{ "data": ... }` envelope.
+
+### JSON API
+
+```bash
+curl -X POST "https://xynxdecompile.vercel.app/api/decompile" \
+  -H "Content-Type: application/json" \
+  -d '{"script":"<base64-bytecode>","dialect":"luau"}'
+```
+
+The JSON API returns a JSON result containing the decompiled data and queue metadata. Check the HTTP status and error body; a successful request transport does not guarantee semantic equivalence to the original source.
+
+### Endpoint and engine behavior
+
+| Endpoint | Processing path | Notes |
+|---|---|---|
+| `/decompile`, `/v1/decompile` | Native engine selected for dialect | Luau uses JTE then Pumbaa according to configured order; Lua-family requires JTE |
+| `/luau/decompile` | Native Luau engine chain | Returns Luau source |
+| `/lua/decompile` | JTE | Returns Lua source; unavailable if JTE is not installed |
+| `/api/disassemble` | Python parser | Analysis/disassembly only |
+| `/api/cfg` | Python parser | Luau CFG analysis |
+| `/api/ssa` | Python parser | Conservative register SSA and type metadata report |
+
+If a required native engine is missing, the API returns an explicit unavailable/error response. The Python parser does not fabricate source output.
+
+## CFG, SSA, and type metadata
+
+The Python analysis API exposes structural information useful for debugging bytecode:
+
+- Instruction decoding and basic-block / control-flow inspection.
+- CFG output through `POST /api/cfg`.
+- Conservative register SSA output through `POST /api/ssa`.
+- A type-metadata report for metadata present in the bytecode.
+
+These endpoints are analysis tools, not a guarantee of complete compiler-grade reconstruction. The separate C++ SSA library under `engines/xynx_ssa/` is an experimental component and must be connected to a complete bytecode decoder and validated before it is described as the production decompiler pipeline.
 
 ## SaveInstance integration
 
-See [SaveInstance + Xynx V1](./docs/SAVEINSTANCE_V1.md) and [`integrations/saveinstance_xynx_v1.luau`](./integrations/saveinstance_xynx_v1.luau) for the executor-side integration. It Base64-encodes script bytecode and sends the `script` JSON field to the V1 endpoint, which returns plain-text source. SaveInstance saving and decompilation are separate operations; the helper does not hook USSI internals.
+See [docs/SAVEINSTANCE_V1.md](./docs/SAVEINSTANCE_V1.md) and [integrations/saveinstance_xynx_v1.luau](./integrations/saveinstance_xynx_v1.luau).
+
+The helper reads bytecode through the executor-provided `getscriptbytecode`, Base64-encodes it, and sends the `script` field to the V1 endpoint. The V1 endpoint returns plain-text source.
+
+SaveInstance saving and Xynx decompilation are separate operations. The helper exposes `decompile(scriptInstance)`; it does not silently hook or replace Universal Syn SaveInstance internals. Use only for scripts you own or are authorized to inspect.
 
 ## Deployment
 
 ### Vercel
 
-Vercel serves the Python backend. Native decompiler availability depends on the configured deployment build and bundled executables; check `GET /api/engines` rather than assuming a native engine is present.
+The Vercel project is configured in [vercel.json](./vercel.json):
+
+- Frontend service root: `frontend/`.
+- Backend service root: repository root.
+- Backend runtime: native container using [Dockerfile.vercel](./Dockerfile.vercel).
+- API paths are rewritten to the backend service; the remaining site paths are routed to the frontend.
+
+The Vercel container build compiles and bundles JTE, PumbaaDev, and ReleaseLuau. Verify the live engine availability with `GET /api/engines`.
+
+Deploy using the Vercel CLI:
 
 ```bash
 vercel deploy
@@ -137,50 +216,111 @@ vercel deploy
 
 ### Docker / Railway
 
-Use the container build for native engine deployments:
+The hybrid container build installs the native decompiler engines:
 
 ```bash
 docker build -f Dockerfile.http -t xynx .
 docker run --rm -p 8000:8000 xynx
 ```
 
+Railway's deployment manifests use `Dockerfile.http` and `/health` as the health-check path.
+
 ### Environment variables
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `XYNX_LUAU_ENGINE_ORDER` | `jte,pumbaa,python` | Luau engine priority |
-| `XYNX_JTE_DECOMPILER_BIN` | unset | JTE executable path |
-| `XYNX_PUMBAA_DECOMPILER_BIN` | unset | PumbaaDev executable path |
-| `XYNX_ENGINE_TIMEOUT` | `55` | Native decompiler timeout in seconds |
-| `MAX_BYTECODE_BYTES` | deployment-dependent | Maximum decoded bytecode size |
-| `REDIS_URL` | unset | Shared queue coordination across replicas |
+| `XYNX_LUAU_ENGINE_ORDER` | `jte,pumbaa` | Native Luau engine preference |
+| `XYNX_JTE_DECOMPILER_BIN` | executable lookup | Optional JTE binary path |
+| `XYNX_PUMBAA_DECOMPILER_BIN` | executable lookup | Optional PumbaaDev binary path |
+| `XYNX_ENGINE_TIMEOUT` | `120` | Native engine timeout in seconds (clamped to 10–300) |
+| `MAX_BYTECODE_BYTES` | application default | Maximum accepted bytecode size |
+| `REDIS_URL` | unset | Optional shared Redis coordination |
 
-## ReleaseLuau — C++17 VM obfuscator
+Do not assume that an environment variable is configured in every deployment. Inspect deployment settings and `/api/engines` when diagnosing availability.
 
-ReleaseLuau is a separate source obfuscation feature; it is not the bytecode decompiler engine. Its implementation is in `engines/releaseluau/main.cpp`, with the Python API adapter in `engines/release_luau.py`.
+## ReleaseLuau — separate C++17 obfuscator
 
-Build the native executable locally:
+ReleaseLuau is a source obfuscator, **not a bytecode decompiler**. Its C++ implementation is in `engines/releaseluau/main.cpp`; the Python adapter is `engines/release_luau.py`.
+
+Build it locally:
 
 ```bash
 bash scripts/build_releaseluau.sh
 ```
 
-The output executable is `engines/bin/releaseluau`. The API endpoint is `POST /api/obfuscate`. An optional `RELEASE_LUAU_COMMAND` environment variable can override the bundled executable and must include `{input}`, `{output}`, and `{seed}` placeholders.
+The API endpoint is `POST /api/obfuscate`.
 
-**v1 supported subset:** local assignments, number/string/boolean/nil literals, arithmetic, comparisons, concatenation, global function calls, and a terminal return. Unsupported Luau syntax is rejected with a compile error; this is not a full Luau compiler. Each build randomizes VM opcode mapping and constant data. Obfuscation is not unbreakable, so do not embed secrets in protected source and test generated output in the target Luau runtime.
+The current v1 implementation supports a limited source subset: local assignments, number/string/boolean/nil literals, arithmetic, comparisons, concatenation, global function calls, and terminal return. Unsupported Luau syntax is rejected; this is not a full Luau compiler. Obfuscation is not unbreakable. Do not embed secrets in protected source, and test generated output in the target Luau runtime.
 
-## Limitations
+## Local development
 
-- Bytecode does not preserve comments, original formatting, or necessarily all original local names.
-- Reconstruction quality depends on bytecode version, debug metadata, compiler settings, and engine support.
-- Some control-flow graphs cannot be represented as structured `if` / loop statements without gotos or duplicated code.
-- A listed or recognized opcode is not a guarantee of complete decompilation support.
-- Vercel and container deployments may have different native-engine availability; inspect `/api/engines`.
+### Backend
 
-## License and third-party engines
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+```
 
-See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md) for pinned upstream revisions and license information.
+### Frontend
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+### Tests
+
+```bash
+python -m pytest -q
+```
+
+Native engine regression is run by the GitHub Actions workflow and builds the pinned native engines and compiler fixtures. The Vercel native-container workflow builds the same Dockerfile used by the Vercel backend and performs container smoke tests.
+
+## CI workflows
+
+| Workflow | File | Purpose |
+|---|---|---|
+| Python tests | [tests.yml](./.github/workflows/tests.yml) | Python test suite and ReleaseLuau packaging checks |
+| Native engine regression | [native-engine-regression.yml](./.github/workflows/native-engine-regression.yml) | Build pinned engines and run real bytecode benchmark fixtures |
+| Vercel native container | [vercel-native-container.yml](./.github/workflows/vercel-native-container.yml) | Build the Vercel container and verify health, engine availability, and bytecode transport |
+
+Workflow badges above link to the actual workflow files. Check the Actions page for the latest run result; badges are not a substitute for checking the commit being deployed.
+
+## Known limitations
+
+- Bytecode generally does not preserve comments, original formatting, or stripped local variable names.
+- Heuristic names are best-effort and cannot recreate missing debug symbols.
+- Opcode recognition does not imply complete source reconstruction for every opcode or bytecode version.
+- Complex or irreducible control flow may not be restored to the original structured `if` / loop form.
+- Lua 5.x and LuaJIT decompilation requires the native JTE executable.
+- Python CFG/SSA endpoints provide analysis output, not a full production-grade source reconstruction pipeline.
+- The ReleaseLuau obfuscator accepts only its documented v1 subset.
+
+For implementation status and research notes, see [docs/IMPLEMENTATION_STATUS.md](./docs/IMPLEMENTATION_STATUS.md) and [docs/engine-research/LUAU_ENGINE_RESEARCH.md](./docs/engine-research/LUAU_ENGINE_RESEARCH.md).
+
+## Contributing
+
+1. Create a feature branch.
+2. Add or update focused tests for changed behavior.
+3. Run `python -m pytest -q`.
+4. For engine, parser, or decompiler changes, run the native regression workflow and include representative bytecode fixtures or benchmark output.
+5. Open a pull request and wait for the relevant CI workflows to pass.
+
+Do not describe a decompiler behavior as supported solely because an opcode parses. Include a real bytecode fixture and verify the recovered output.
+
+## License
+
+This project is licensed under the MIT License; see [LICENSE](./LICENSE). Third-party engine licenses and pinned revisions are documented in [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md).
 
 ## Disclaimer
 
 Xynx processes bytecode supplied by the user. It does not connect to Roblox clients or retrieve private/server-only scripts. Use only files you own or are authorized to inspect.
+
+## Links
+
+- Repository: https://github.com/gggga712/xynx.decompile
+- Issues: https://github.com/gggga712/xynx.decompile/issues
+- Production: https://xynxdecompile.vercel.app

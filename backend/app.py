@@ -36,6 +36,7 @@ from engines.luau_backends import (
 from cleaner import offline_clean
 from engines.release_luau import ReleaseLuauUnavailable, ReleaseLuauError, obfuscate_luau_source, release_luau_status
 from engines.luau_compatibility import analyze_luau_compatibility
+from engines.source_obfuscation import SourceTransformError, transform_luau_source
 
 VERSION = "7.3.1"
 logger = logging.getLogger("xynx.api")
@@ -794,6 +795,31 @@ async def api_obfuscate(request: Request):
         "buildId": build_id,
         "engine": "ReleaseLuau",
     })
+
+
+@app.post("/api/obfuscate/source")
+async def api_obfuscate_source(request: Request):
+    """Apply conservative source-level transforms independently of the native VM."""
+    raw = await _read_limited(request)
+    try:
+        payload = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(status_code=400, detail="Expected a JSON request body")
+    if not isinstance(payload, dict) or not isinstance(payload.get("source"), str):
+        raise HTTPException(status_code=422, detail="source must be a string")
+    options = payload.get("options") or {}
+    if not isinstance(options, dict):
+        raise HTTPException(status_code=422, detail="options must be an object")
+    try:
+        output, stats = await asyncio.to_thread(
+            transform_luau_source,
+            payload["source"],
+            minify=options.get("minify", False),
+            mask_numbers=options.get("maskNumbers", False),
+        )
+    except SourceTransformError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return JSONResponse({"ok": True, "data": output, "stats": stats, "engine": "Xynx Source Transformer"})
 
 
 @app.post("/api/obfuscate/analyze")

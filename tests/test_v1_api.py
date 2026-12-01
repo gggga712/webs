@@ -50,7 +50,7 @@ def test_v1_decompile_detects_luajit_signature(monkeypatch):
 
 def test_v1_decompile_routes_luau_to_luau_engine(monkeypatch):
     captured = {}
-    bytecode = b"not-a-standard-lua-header"
+    bytecode = b"\x03mock-luau-bytecode"
 
     def fake_decompile(data, filename=None, options=None):
         captured["data"] = data

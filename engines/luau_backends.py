@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from engines.semantic_naming import infer_semantic_names
+from engines.decompile_quality import assess_source_quality, is_suspicious_source
 from engines.source_quality import score_luau_source
 
 
@@ -165,57 +166,42 @@ def decompile_luau(
     filename: str | None = None,
     options: dict[str, Any] | None = None,
 ) -> str:
-    """Recover source with native engines and prefer the richer valid result.
-
-    Engine order is still the tie-breaker. The Python quality score is heuristic
-    and cannot prove that a candidate is semantically correct.
-    """
+    """Try every configured native backend and reject obviously degraded output."""
     binaries: dict[str, tuple[str | None, Callable[[str, bytes], str]]] = {
         "jte": (_resolve_binary("XYNX_JTE_DECOMPILER_BIN", "xynx-jte-decompiler"), _run_jte),
         "pumbaa": (_resolve_binary("XYNX_PUMBAA_DECOMPILER_BIN", "luau-decompiler"), _run_pumbaa),
     }
     failures: list[str] = []
-    candidates: list[tuple[int, str, str]] = []
+    candidates: list[tuple[int, int, str]] = []
     attempted = False
-
-    for engine in _engine_order():
+    for priority, engine in enumerate(_engine_order()):
         binary, runner = binaries[engine]
         if not binary:
             continue
         attempted = True
         try:
             source = _reject_failure_text(runner(binary, bytecode), engine)
-            quality = score_luau_source(source)
-            candidates.append((quality["score"], engine, source))
+            quality = assess_source_quality(source)
+            if is_suspicious_source(source):
+                failures.append(f"{engine}: rejected degraded output (score={quality.score}; " + ", ".join(quality.warnings) + ")")
+                continue
+            candidates.append((quality.score, priority, source))
         except (OSError, subprocess.TimeoutExpired, UnicodeError, RuntimeError, ValueError) as exc:
-            # Native parsers may expose malformed/truncated bytecode as ValueError.
-            # Treat it as an engine failure and try the next backend.
             failures.append(f"{engine}: {type(exc).__name__}: {exc}")
-
     if candidates:
-        # max() is stable: equal scores retain the first engine in configured order.
-        _, _, source = max(candidates, key=lambda candidate: candidate[0])
+        _, _, source = min(candidates, key=lambda item: (item[0], item[1]))
         naming = (options or {}).get("naming")
-        if isinstance(naming, dict):
-            mode = str(naming.get("mode", "heuristic"))
-        else:
-            mode = "heuristic" if (options or {}).get("renamingType") == "INFER" else "raw"
+        mode = str(naming.get("mode", "heuristic")) if isinstance(naming, dict) else ("heuristic" if (options or {}).get("renamingType") == "INFER" else "raw")
         return infer_semantic_names(source, filename=filename, mode=mode)
-
     if failures:
-        raise EngineExecutionError(
-            "All installed Luau decompilers failed: " + " | ".join(failures)
-        )
+        raise EngineExecutionError("All installed Luau decompilers failed or returned degraded output: " + " | ".join(failures))
     if not attempted:
         raise EngineUnavailableError(
             "No native Luau source decompiler is installed. Deploy with Dockerfile.http "
             "to install JTE (Luau bytecode v3-v14). The bundled Python parser only "
             "disassembles bytecode and cannot recover source."
         )
-    raise EngineUnavailableError(
-        "No configured native Luau source decompiler is available. Check "
-        "XYNX_LUAU_ENGINE_ORDER and the native engine paths."
-    )
+    raise EngineUnavailableError("No configured native Luau source decompiler is available. Check XYNX_LUAU_ENGINE_ORDER and the native engine paths.")
 
 
 def decompile_standard_lua(

@@ -12,6 +12,10 @@ Xynx accepts Roblox Luau, standard Lua 5.1–5.5, and LuaJIT 2.0/2.1 bytecode. L
 
 JTE and PumbaaDev source is fetched at pinned revisions during the `Dockerfile.http` build. Their license texts are available in the respective upstream repositories and must be retained with any redistributed binary/source bundle.
 
+| Prometheus | `a98c50165f2a53f6d765a82eee60dfea53803445` | Prometheus License (modified MIT-style; mandatory SaaS attribution) | Lua 5.1; LuaU support basic/incomplete upstream |
+
+Prometheus is pinned and bundled with LuaJIT in the container images. It is a separate source obfuscator, not a bytecode decompiler. Its public-facing attribution requirement is implemented in the Xynx UI and README. The upstream `LICENSE` file is retained in `/opt/prometheus/LICENSE` in built images. Review the upstream [README](https://github.com/prometheus-lua/Prometheus) and [LICENSE](https://github.com/prometheus-lua/Prometheus/blob/master/LICENSE) before redistributing modified bundles.
+
 ## Engine selection
 
 `XYNX_LUAU_ENGINE_ORDER=jte,pumbaa` controls Roblox Luau preference. The default order is JTE first, then PumbaaDev; Python is not a source-recovery fallback. Python is always appended last for structural parsing and disassembly only; it is not a source decompiler. Standard Lua and LuaJIT use JTE directly.

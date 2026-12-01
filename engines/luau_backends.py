@@ -198,7 +198,7 @@ def decompile_luau(
             failures.append(f"{engine}: {type(exc).__name__}: {exc}")
 
     if candidates:
-        _, _, selected_engine, source = min(candidates, key=lambda item: (item[0], item[1]))
+        _, _, _, source = min(candidates, key=lambda item: (item[0], item[1]))
         naming = (options or {}).get("naming")
         if isinstance(naming, dict):
             mode = str(naming.get("mode", "heuristic"))

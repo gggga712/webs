@@ -46,10 +46,10 @@ def assess_source_quality(source: str) -> SourceQuality:
     # Inspect local helpers independently. The previous "next function" boundary
     # accidentally included the enclosing function's later control flow.
     stub_functions = 0
-    function_body = re.compile(
-        r"(?ms)^\s*(?:local\s+)?function\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)\s*(?P<body>.*?)(?=^\s*end\b)"
+    local_function = re.compile(
+        r"(?ms)^\s*local\s+function\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*(?P<body>.*?)(?=^\s*end\b)"
     )
-    for match in function_body.finditer(source):
+    for match in local_function.finditer(source):
         body = match.group("body")
         local_lines = len(re.findall(r"(?m)^\s*local\s+", body))
         calls = len(_CALL.findall(body))

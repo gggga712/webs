@@ -487,6 +487,7 @@ async def languages():
             {"method": "POST", "route": "/lua/decompile", "body": "Base64 or JSON; Lua 5.x / LuaJIT bytecode", "response": "Plain text .lua"},
 
             {"method": "POST", "route": "/konstant/decompile", "body": "Raw bytes or Base64 text", "response": "Plain text"},
+            {"method": "POST", "route": "/api/diff", "body": 'JSON {script1, script2, dialect?, options?}; Base64 bytecode inputs', "response": "Unified diff of native-decompiled source"},
             {"method": "POST", "route": "/api/disassemble", "body": 'JSON {"bytecodeBase64"} / {"bytecode"}', "response": "Plain-text Luau disassembly"},
             {"method": "POST", "route": "/api/cfg", "body": 'JSON {"bytecodeBase64"} / {"script"}', "response": "Structured CFG and prototype JSON"},
             {"method": "POST", "route": "/api/ssa", "body": "JSON {script, options.renamingType?}", "response": "Conservative register SSA and type metadata report"},

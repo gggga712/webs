@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify the READY Vercel Preview over public HTTPS
         env:
-          PREVIEW_URL: https://xynx-decompile-pa3unrjj0-kynxs-projects-4e346478.vercel.app
+          PREVIEW_URL: https://xynx-decompile-git-fix-luau-byte-d0a216-kynxs-projects-4e346478.vercel.app
         run: |
           python - <<'PY'
           import base64
@@ -46,8 +46,17 @@ jobs:
                   return error.code, error.read()
 
           status, engine_body = request("/api/engines")
-          assert status == 200, (status, engine_body[:1000])
-          engines = json.loads(engine_body)
+          if status != 200 or not engine_body:
+              raise RuntimeError(
+                  f"Preview /api/engines returned HTTP {status}, "
+                  f"{len(engine_body)} bytes: {engine_body[:1000]!r}"
+              )
+          try:
+              engines = json.loads(engine_body)
+          except json.JSONDecodeError as error:
+              raise RuntimeError(
+                  f"Preview /api/engines returned non-JSON: {engine_body[:1000]!r}"
+              ) from error
           assert engines["luau_backends"]["jte"]["available"] is True, engines
           assert engines["luau_backends"]["pumbaa"]["available"] is True, engines
 

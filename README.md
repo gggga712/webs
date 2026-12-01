@@ -176,6 +176,32 @@ The JSON API returns a JSON result containing the decompiled data and queue meta
 
 If a required native engine is missing, the API returns an explicit unavailable/error response. The Python parser does not fabricate source output.
 
+
+## Advanced analysis tools
+
+### Bytecode source diff
+
+`POST /api/diff` accepts two Base64 bytecode payloads, decompiles both with the selected native engine, and returns a unified source diff. Both inputs must resolve to the same dialect.
+
+```bash
+curl -X POST "https://xynxdecompile.vercel.app/api/diff" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "script1": "<base64-bytecode-a>",
+    "script2": "<base64-bytecode-b>",
+    "dialect": "luau",
+    "options": {"renamingType": "INFER"}
+  }'
+```
+
+The response contains `diff`, `identical`, `source1`, and `source2`. The endpoint uses the native decompiler; it does not compare raw bytecode bytes or claim AST equivalence.
+
+### AUX-aware Luau analysis
+
+The Python analysis parser attaches AUX words to their owning instructions and keeps raw bytecode word offsets for disassembly and CFG output. AUX payloads are not emitted as independent opcodes. The SSA report records logical instruction PCs, instruction sizes, AUX values, and known register uses/definitions.
+
+SSA remains a conservative linear register report: control-flow joins are not phi-resolved and dynamic call effects are incomplete. Source recovery still uses the native engines.
+
 ## CFG, SSA, and type metadata
 
 The Python analysis API exposes structural information useful for debugging bytecode:

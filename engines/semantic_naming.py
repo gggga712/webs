@@ -7,12 +7,10 @@ temporary to self inside that constructor.
 """
 from __future__ import annotations
 
-import keyword
 import re
 from pathlib import Path
 
 
-_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _LUA_KEYWORDS = {
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function",
     "if", "in", "local", "nil", "not", "or", "repeat", "return", "then",

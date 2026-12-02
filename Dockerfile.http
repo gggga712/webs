@@ -36,5 +36,6 @@ COPY --from=engines /build/jte/target/release/cli /usr/local/bin/xynx-jte-decomp
 COPY --from=engines /build/pumbaa/target/release/luau-decompiler /usr/local/bin/luau-decompiler
 COPY --from=engines /build/releaseluau-bin /app/engines/bin/releaseluau
 RUN chmod 0755 /usr/local/bin/xynx-jte-decompiler /usr/local/bin/luau-decompiler /app/engines/bin/releaseluau \
-    && /app/engines/bin/releaseluau --versionEXPOSE 8000
+    && /app/engines/bin/releaseluau --version
+EXPOSE 8000
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]

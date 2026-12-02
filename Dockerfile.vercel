@@ -15,6 +15,11 @@ COPY . .
 
 RUN c++ -std=c++17 -O2 -DNDEBUG engines/releaseluau/main.cpp -o /tmp/releaseluau
 
+RUN git clone https://github.com/prometheus-lua/Prometheus.git /tmp/prometheus \
+    && git -C /tmp/prometheus checkout a98c50165f2a53f6d765a82eee60dfea53803445 \
+    && test -f /tmp/prometheus/src/cli.lua \
+    && test -f /tmp/prometheus/LICENSE
+
 RUN git clone https://github.com/jte/lua-decompiler.git /tmp/jte \
     && git -C /tmp/jte checkout "${JTE_COMMIT}" \
     && git clone https://github.com/PumbaaDev/luau-decompiler.git /tmp/pumbaa \
@@ -31,7 +36,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     XYNX_PUMBAA_DECOMPILER_BIN=/usr/local/bin/luau-decompiler
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libstdc++6 openssl \
+    && apt-get install -y --no-install-recommends ca-certificates libstdc++6 luajit openssl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -42,9 +47,14 @@ COPY . .
 COPY --from=native-build /tmp/jte/target/release/cli /usr/local/bin/xynx-jte-decompiler
 COPY --from=native-build /tmp/pumbaa/target/release/luau-decompiler /usr/local/bin/luau-decompiler
 COPY --from=native-build /tmp/releaseluau /app/engines/bin/releaseluau
+COPY --from=native-build /tmp/prometheus /opt/prometheus
 
 RUN chmod 0755 /usr/local/bin/xynx-jte-decompiler \
     /usr/local/bin/luau-decompiler /app/engines/bin/releaseluau \
-    && /app/engines/bin/releaseluau --version
+    && luajit /opt/prometheus/src/cli.lua --version \
+    && printf 'local n = 1\nprint(n)\n' > /tmp/prometheus-smoke.luau \
+    && luajit /opt/prometheus/src/cli.lua --preset Weak --LuaU --nocolors --out /tmp/prometheus-smoke.out.luau /tmp/prometheus-smoke.luau \
+    && test -s /tmp/prometheus-smoke.out.luau
+
 EXPOSE 80
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-80}"]

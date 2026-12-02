@@ -141,7 +141,6 @@ Base URL: `https://xynxdecompile.vercel.app`
 | `/api/clean` | POST | Offline Luau source cleanup |
 | `/api/compile` | POST | Luau compilation, if `luau-compile` is installed |
 | `/api/obfuscate` | POST | ReleaseLuau source obfuscation |
-| `/api/obfuscate/prometheus` | POST | Prometheus AST-based LuaU obfuscation (Weak / Medium / Strong) |
 | `/upload` | POST | Multipart bytecode upload and decompilation |
 
 Supported dialect identifiers: `auto`, `luau`, `lua51`, `lua52`, `lua53`, `lua54`, `lua55`, `luajit`.
@@ -364,22 +363,8 @@ Railway's deployment manifests use `Dockerfile.http` and `/health` as the health
 | `XYNX_ENGINE_TIMEOUT` | `120` | Native engine timeout in seconds (clamped to 10–300) |
 | `MAX_BYTECODE_BYTES` | application default | Maximum accepted bytecode size |
 | `REDIS_URL` | unset | Optional shared Redis coordination |
-| `PROMETHEUS_LUA_DIR` | `/opt/prometheus` | Optional Prometheus source directory override |
-| `PROMETHEUS_LUAJIT_BIN` | `luajit` lookup | Optional LuaJIT executable override |
 
 Do not assume that an environment variable is configured in every deployment. Inspect deployment settings and `/api/engines` when diagnosing availability.
-
-## Prometheus — AST obfuscation backend
-
-Xynx optionally bundles [Prometheus](https://github.com/prometheus-lua/Prometheus) at pinned revision `a98c50165f2a53f6d765a82eee60dfea53803445`, executed through LuaJIT. It is a separate AST-based obfuscation engine and does not replace ReleaseLuau.
-
-The `POST /api/obfuscate/prometheus` endpoint accepts `source`, `filename`, and one of the `Weak`, `Medium`, or `Strong` presets. The web UI maps Normal (Fast) to Weak, Medium to Medium, and Maximum to Strong. Medium and Strong use Prometheus's VM, string/constant protection, control-flow flattening, and Anti-Tamper pipeline steps.
-
-**Compatibility warning:** Prometheus's own README describes LuaU support as basic and not fully finished. Its presets and AST transforms may not support every Roblox API/type-annotation/runtime construct. A successful transform is not proof of Roblox compatibility. Test each result in Roblox Studio and keep the original source.
-
-**Required attribution:** Based on Prometheus by Elias Oelschner, https://github.com/prometheus-lua/Prometheus
-
-Prometheus is distributed under its own Prometheus License (not the standard MIT license). The upstream license requires the above visible attribution in the UI/public website and a derivative-work statement in this README. The upstream LICENSE is bundled with the Prometheus source under `/opt/prometheus/LICENSE` in container images. See [THIRD_PARTY_ENGINES.md](./THIRD_PARTY_ENGINES.md).
 
 ## ReleaseLuau — separate C++17 obfuscator
 

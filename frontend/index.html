@@ -191,8 +191,6 @@
   .cm { color: #55705f; } .kw { color: var(--red-hi); } .st { color: #cfa57c; } .nm { color: #8fb5c9; }
 
   /* ---------- api reference ---------- */
-  .prometheus-credit { margin: 28px 0 0; padding: 18px 0 30px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; line-height: 1.7; letter-spacing: .04em; }
-  .prometheus-credit a { color: var(--text); text-decoration: underline; }
 
     .docs { padding-top: 64px; display: flex; flex-direction: column; gap: 18px; max-width: 920px; }
   .docs h1 { font-family: var(--wide); font-weight: 400; font-size: clamp(28px, 4vw, 44px); margin: 0 0 12px; color: #c9c9cd; }
@@ -368,11 +366,8 @@
             <div class="field" id="release-protection-options">
               <div class="field" id="release-engine-options">
                 <div class="label">Obfuscation engine</div>
-                <select id="release-engine" aria-label="Obfuscation engine">
-                  <option value="release-luau" selected>ReleaseLuau · Custom VM</option>
-                  <option value="prometheus">Prometheus · AST pipeline</option>
-                </select>
-                <p class="hint" id="release-engine-note" style="text-align:left;margin-top:8px">Custom randomized VM bytecode, separate from the Prometheus AST engine.</p>
+                <div class="val">ReleaseLuau · Custom VM</div>
+                <p class="hint" style="text-align:left;margin-top:8px">Custom randomized VM bytecode for the supported Luau syntax subset.</p>
               </div>
               <div class="label">Obfuscation level</div>
               <div class="level-grid" role="group" aria-label="Obfuscation level">
@@ -389,10 +384,7 @@
                 </label>
                 <p class="hint" style="text-align:left;margin-top:8px">Wraps the generated VM chunk in a returned function and forwards varargs.</p>
               </div>
-              <div class="field" id="release-prometheus-features" hidden>
-                <div class="label">Prometheus AST protections</div>
-                <p class="hint" style="text-align:left;margin-top:8px">The selected preset controls AST obfuscation, variable renaming, control-flow flattening, VM virtualization and string/constant protection.</p>
-                <p class="hint" style="text-align:left;margin-top:8px">Medium and Strong include Anti-Tamper. Prometheus documents LuaU support as basic and unfinished; always test generated output in Roblox Studio.</p>
+
               </div>
               <div class="field" id="release-vm-features">
                 <div class="label">VM protection features</div>
@@ -511,9 +503,6 @@
       <div class="panel field"><div class="val">502 · Engine unavailable</div><div class="route-meta">The upstream engine cannot be reached; check /health.</div></div>
     </div>
   </div>
-<footer class="prometheus-credit">
-  Based on Prometheus by Elias Oelschner, <a href="https://github.com/prometheus-lua/Prometheus" target="_blank" rel="noopener noreferrer">https://github.com/prometheus-lua/Prometheus</a>
-</footer>
 </main>
 
 <button class="fab" id="fab" aria-label="Jump to decompiler" title="Jump to decompiler">
@@ -844,33 +833,16 @@
   const releaseBuild = $("release-build"), releaseCopy = $("release-copy"), releaseSave = $("release-save");
   let releaseFilename = "obfuscated.luau";
   let releaseEngineStatus = {};
-  const prometheusLevelDescriptions = {
-    "1": "Normal (Fast) · Prometheus Weak AST preset: light transformations and control-flow obfuscation.",
-    "2": "Medium · Prometheus VM virtualization, encrypted strings/constants, Anti-Tamper and control-flow flattening.",
-    "4": "Maximum · Prometheus Strong preset: deeper VM, string, constant and control-flow transformations with Anti-Tamper."
-  };
-  const releaseEngine = $("release-engine");
   function updateObfuscationEngineUi() {
-    const isPrometheus = releaseEngine.value === "prometheus";
     const selectedLevel = document.querySelector('[data-obfuscation-level][aria-pressed="true"]')?.dataset.obfuscationLevel || "1";
-    $("release-level-description").textContent = (isPrometheus ? prometheusLevelDescriptions : releaseLevelDescriptions)[selectedLevel];
-    $("release-engine-note").textContent = isPrometheus
-      ? "Prometheus AST engine · LuaU support is basic/incomplete upstream; validate output in Roblox Studio."
-      : "ReleaseLuau custom VM · supports a limited Luau syntax subset.";
-    $("release-vm-features").hidden = isPrometheus;
-    $("release-prometheus-features").hidden = !isPrometheus;
-    $("release-antitamper").closest(".protection-row").hidden = isPrometheus;
-    $("release-output-options").hidden = isPrometheus;
-    $("release-roblox-preflight").closest("label").hidden = isPrometheus;
-    const engine = releaseEngineStatus[isPrometheus ? "prometheus" : "release_luau"] || {};
+    $("release-level-description").textContent = releaseLevelDescriptions[selectedLevel];
+    const engine = releaseEngineStatus.release_luau || {};
     const available = !!engine.available;
     $("release-status").textContent = available ? "Engine online" : "Engine not configured";
     $("release-status").className = "status " + (available ? "ok" : "err");
     if (engine.error) $("release-build-info").textContent = engine.error;
-    else if (isPrometheus) $("release-build-info").textContent = "Prometheus is ready · LuaU compatibility must be verified in Roblox Studio.";
     else $("release-build-info").textContent = "Ready. Each build uses fresh server-generated entropy.";
   }
-  releaseEngine.addEventListener("change", updateObfuscationEngineUi);
   const releaseLevelDescriptions = {
     "1": "Normal (Fast) · Level 1 randomized opcode map and single-key XOR string encoding.",
     "2": "Medium · Level 2 per-character randomized XOR keys plus opcode-map integrity checks.",
@@ -964,9 +936,8 @@ print(player.Name)
     releaseBuild.textContent = "Building…";
     $("release-build-info").textContent = "Compiling and diversifying the VM…";
     try {
-      const selectedEngine = releaseEngine.value;
       const selectedLevel = Number(document.querySelector('[data-obfuscation-level][aria-pressed="true"]')?.dataset.obfuscationLevel || 1);
-      if (selectedEngine !== "prometheus" && $("release-roblox-preflight").checked) {
+      if ($("release-roblox-preflight").checked) {
         const check = await fetch(apiUrl("/api/obfuscate/analyze"), {
           method: "POST",
           headers: {"Content-Type":"application/json", "Accept":"application/json"},
@@ -978,10 +949,8 @@ print(player.Name)
           throw new Error("Roblox Luau preflight found unsupported syntax. Review Check Luau Compatibility before building.");
         }
       }
-      const endpoint = selectedEngine === "prometheus" ? "/api/obfuscate/prometheus" : "/api/obfuscate";
-      const requestBody = selectedEngine === "prometheus"
-        ? {source: releaseSource.value, filename: "script.luau", preset: selectedLevel === 1 ? "Weak" : selectedLevel === 2 ? "Medium" : "Strong"}
-        : {source: releaseSource.value, filename: "script.luau", level: selectedLevel, anti_tamper: $("release-antitamper").getAttribute("aria-pressed") === "true", return_wrapper: $("release-return-wrapper").checked};
+      const endpoint = "/api/obfuscate";
+      const requestBody = {source: releaseSource.value, filename: "script.luau", level: selectedLevel, anti_tamper: $("release-antitamper").getAttribute("aria-pressed") === "true", return_wrapper: $("release-return-wrapper").checked};
       const response = await fetch(apiUrl(endpoint), {
         method: "POST",
         headers: {"Content-Type":"application/json", "Accept":"application/json"},

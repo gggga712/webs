@@ -37,7 +37,6 @@ from cleaner import offline_clean
 from engines.release_luau import ReleaseLuauUnavailable, ReleaseLuauError, obfuscate_luau_source, release_luau_status
 from engines.luau_compatibility import analyze_luau_compatibility
 from engines.obfuscation_validation import analyze_luau_source
-from engines.prometheus_obfuscator import PrometheusUnavailable, PrometheusError, obfuscate_with_prometheus, prometheus_status
 from engines.source_obfuscation import SourceTransformError, transform_luau_source
 
 VERSION = "7.3.1"
@@ -286,13 +285,6 @@ class ObfuscateRequest(BaseModel):
     return_wrapper: bool = False
 
 
-class PrometheusObfuscateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    source: str = Field(min_length=1, max_length=1_000_000)
-    filename: str = Field(default="script.luau", max_length=128)
-    preset: str = Field(default="Weak", pattern="^(Weak|Medium|Strong)$")
-
-
 class BytecodeInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
     script: str | None = None
@@ -430,7 +422,7 @@ def _normalize_xynx_options(value: Any) -> dict[str, Any]:
 
 
 async def _render_engine_status() -> dict[str, Any]:
-    result: dict[str, Any] = {"python_luau_parser": True, "luau_backends": luau_engine_status(), "release_luau": release_luau_status(), "prometheus": prometheus_status()}
+    result: dict[str, Any] = {"python_luau_parser": True, "luau_backends": luau_engine_status(), "release_luau": release_luau_status()}
     return result
 
 
@@ -837,38 +829,6 @@ async def api_obfuscate_source(request: Request):
     except SourceTransformError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return JSONResponse({"ok": True, "data": output, "stats": stats, "engine": "Xynx Source Transformer"})
-
-
-@app.post("/api/obfuscate/prometheus")
-async def api_obfuscate_prometheus(request: Request):
-    """Run the pinned Prometheus AST-based obfuscator in LuaU mode."""
-    raw = await _read_limited(request)
-    try:
-        payload = PrometheusObfuscateRequest.model_validate_json(raw)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=exc.errors(include_url=False))
-    try:
-        output, build_id = await asyncio.to_thread(
-            obfuscate_with_prometheus,
-            payload.source,
-            filename=payload.filename,
-            preset=payload.preset,
-        )
-    except PrometheusUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-    except PrometheusError as exc:
-        logger.warning("Prometheus obfuscation failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=422, detail=str(exc))
-    return JSONResponse({
-        "ok": True,
-        "data": output,
-        "filename": Path(payload.filename).stem + ".obfuscated.luau",
-        "buildId": build_id,
-        "engine": "Prometheus",
-        "preset": payload.preset,
-        "target": "LuaU",
-        "compatibility": "Upstream Luau support is basic/incomplete; validate in Roblox Studio.",
-    })
 
 
 @app.post("/api/obfuscate/analyze")

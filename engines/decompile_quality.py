@@ -10,7 +10,10 @@ _EMPTY_LOOP = re.compile(r"\b(?:while\b[^\n]*?\bdo|for\b[^\n]*?\bdo)\s*end\b")
 _GENERATED_LOCAL = re.compile(r"\blocal\s+(_[tv]\d+)\b")
 _GENERATED_REF = re.compile(r"\b_[tv]\d+\b")
 _FUNCTION = re.compile(r"\bfunction\b")
-_FUNCTION_START = re.compile(r"(?m)^\s*(?:local\s+)?function\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)")
+_FUNCTION_START = re.compile(
+    r"(?m)^(?P<indent>[ \t]*)(?:local[ \t]+)?function[ \t]+"
+    r"[A-Za-z_][A-Za-z0-9_:.]*[ \t]*\([^)]*\)"
+)
 _CALL = re.compile(r"(?<![\w.])[A-Za-z_][A-Za-z0-9_]*\s*\(")
 
 
@@ -32,6 +35,23 @@ class SourceQuality:
         return result
 
 
+def _function_body(source: str, match: re.Match[str], lines: list[str]) -> str:
+    """Extract a conventionally indented function body for quality heuristics."""
+    start_line = source.count("\n", 0, match.start())
+    line_start = source.rfind("\n", 0, match.start()) + 1
+    header_tail = lines[start_line][match.end() - line_start :]
+    body_lines = [header_tail]
+    base_indent = len(match.group("indent").expandtabs(4))
+
+    for line in lines[start_line + 1 :]:
+        stripped = line.lstrip(" \t")
+        indent = len(line) - len(stripped)
+        if indent <= base_indent and re.match(r"end\b", stripped):
+            break
+        body_lines.append(line)
+    return "\n".join(body_lines)
+
+
 def assess_source_quality(source: str) -> SourceQuality:
     """Report source degradation indicators; this is not a semantic proof."""
     if not isinstance(source, str):
@@ -43,15 +63,13 @@ def assess_source_quality(source: str) -> SourceQuality:
     generated_refs = len(set(_GENERATED_REF.findall(source)))
     function_count = len(_FUNCTION.findall(source))
 
-    # Inspect local helpers independently. The previous "next function" boundary
-    # accidentally included the enclosing function's later control flow.
+    # Inspect named and local functions independently. Restricting this to
+    # "local function" missed ordinary methods such as function Module:run().
     stub_functions = 0
-    local_function = re.compile(
-        r"(?ms)^\s*local\s+function\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*(?P<body>.*?)(?=^\s*end\b)"
-    )
-    for match in local_function.finditer(source):
-        body = match.group("body")
-        local_lines = len(re.findall(r"(?m)^\s*local\s+", body))
+    lines = source.splitlines()
+    for match in _FUNCTION_START.finditer(source):
+        body = _function_body(source, match, lines)
+        local_lines = len(re.findall(r"(?m)^[ \t]*local[ \t]+", body))
         calls = len(_CALL.findall(body))
         control = len(re.findall(r"\b(?:if|for|while|repeat|return)\b", body))
         generated_aliases = len(_GENERATED_LOCAL.findall(body))

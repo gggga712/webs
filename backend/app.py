@@ -867,7 +867,6 @@ async def api_obfuscate_prometheus(request: Request):
         "engine": "Prometheus",
         "preset": payload.preset,
         "target": "LuaU",
-        "compatibility": "Upstream Luau support is basic/incomplete; validate in Roblox Studio.",
     })
 
 

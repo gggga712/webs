@@ -59,7 +59,6 @@ def prometheus_status() -> dict[str, object]:
         "runtime": Path(runtime).name if runtime else None,
         "presets": sorted(PRESETS),
         "target": "LuaU",
-        "luauSupport": "basic/incomplete upstream support; verify every result in Roblox Studio",
         "error": None if available else (
             "Prometheus or LuaJIT runtime is not installed. Use Dockerfile.http or Dockerfile.vercel."
         ),

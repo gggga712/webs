@@ -363,6 +363,7 @@ Railway's deployment manifests use `Dockerfile.http` and `/health` as the health
 | `XYNX_PUMBAA_DECOMPILER_BIN` | executable lookup | Optional PumbaaDev binary path |
 | `XYNX_ENGINE_TIMEOUT` | `120` | Native engine timeout in seconds (clamped to 10–300) |
 | `MAX_BYTECODE_BYTES` | application default | Maximum accepted bytecode size |
+| `XYNX_TRUSTED_PROXY_HOPS` | `1` | Number of proxies in front of the app whose `X-Forwarded-For` entry is trusted for rate limiting; `0` ignores the header |
 | `REDIS_URL` | unset | Optional shared Redis coordination |
 | `PROMETHEUS_LUA_DIR` | `/opt/prometheus` | Optional Prometheus source directory override |
 | `PROMETHEUS_LUAJIT_BIN` | `luajit` lookup | Optional LuaJIT executable override |

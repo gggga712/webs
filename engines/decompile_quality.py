@@ -43,11 +43,16 @@ def assess_source_quality(source: str) -> SourceQuality:
     generated_refs = len(set(_GENERATED_REF.findall(source)))
     function_count = len(_FUNCTION.findall(source))
 
-    # Inspect local helpers independently. The previous "next function" boundary
-    # accidentally included the enclosing function's later control flow.
+    # Inspect functions independently (local helpers as well as global and
+    # method definitions such as ``function Module:run()``). The previous "next
+    # function" boundary accidentally included the enclosing function's later
+    # control flow.
     stub_functions = 0
     local_function = re.compile(
-        r"(?ms)^\s*local\s+function\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)\s*(?P<body>.*?)(?=^\s*end\b)"
+        # The body sits in a lookahead so the match is zero-width past the
+        # header: nested functions are then still visited on their own instead
+        # of being swallowed by the enclosing function's match.
+        r"(?ms)^\s*(?:local\s+)?function\s+[A-Za-z_][A-Za-z0-9_:.]*\s*\([^)]*\)(?=\s*(?P<body>.*?)^\s*end\b)"
     )
     for match in local_function.finditer(source):
         body = match.group("body")

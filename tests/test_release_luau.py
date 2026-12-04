@@ -7,7 +7,7 @@ def test_release_luau_missing_native_binary_is_explicit(monkeypatch):
     monkeypatch.delenv("RELEASE_LUAU_COMMAND", raising=False)
     monkeypatch.setattr(release_luau, "_binary_path", lambda: None)
     assert release_luau.release_luau_status()["available"] is False
-    with pytest.raises(release_luau.ReleaseLuauUnavailable, match="C\+\+17"):
+    with pytest.raises(release_luau.ReleaseLuauUnavailable, match=r"C\+\+17"):
         release_luau.obfuscate_luau_source("print('hello')")
 
 def test_release_luau_uses_fresh_entropy_and_returns_output(monkeypatch):

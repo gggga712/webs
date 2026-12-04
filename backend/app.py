@@ -50,6 +50,8 @@ MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(4_300_000 if ON_VERCE
 API_QUEUE_PER_IP = int(os.getenv("API_QUEUE_PER_IP", "5"))
 API_DECOMPILE_CONCURRENCY = max(1, int(os.getenv("API_DECOMPILE_CONCURRENCY", "1")))
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "30"))
+RATE_LIMIT_MAX_TRACKED_IPS = 5000
+TRUSTED_PROXY_HOPS = max(0, int(os.getenv("XYNX_TRUSTED_PROXY_HOPS", "1")))
 DIALECTS = {"auto", "luau", "lua51", "lua52", "lua53", "lua54", "lua55", "luajit"}
 B64_RE = re.compile(r"^[A-Za-z0-9+/_-]+={0,2}$")
 # The application package lives under backend/; project assets/config stay at the repository root.
@@ -75,6 +77,21 @@ app.add_middleware(
 _rate_hits: dict[str, tuple[int, float]] = {}
 
 
+def _prune_rate_hits(now: float, keep: str) -> None:
+    """Bound the limiter table without resetting everyone's counters.
+
+    Expired windows are dropped first; if the table is still too large, the
+    windows closest to expiring go next (they would reset soonest anyway).
+    """
+    for ip in [ip for ip, (_, reset) in _rate_hits.items() if reset <= now and ip != keep]:
+        del _rate_hits[ip]
+    excess = len(_rate_hits) - RATE_LIMIT_MAX_TRACKED_IPS
+    if excess > 0:
+        oldest = sorted((reset, ip) for ip, (_, reset) in _rate_hits.items() if ip != keep)[:excess]
+        for _, ip in oldest:
+            del _rate_hits[ip]
+
+
 # In-process HTTP queue. Use one Railway replica or replace this with Redis
 # for multi-replica deployments. Vercel instances do not share this state.
 _api_queue_lock = asyncio.Lock()
@@ -95,8 +112,23 @@ def _redis_queue() -> Redis | None:
 
 
 def _request_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
-    return forwarded or (request.client.host if request.client else "unknown")
+    """Return the client address used for rate limiting and queueing.
+
+    ``X-Forwarded-For`` is client-controlled: the first entry is whatever the
+    caller sent, so trusting it lets anyone dodge per-IP limits. Each trusted
+    proxy appends the address it saw, so the entry ``XYNX_TRUSTED_PROXY_HOPS``
+    positions from the right is the one added by our own infrastructure.
+    Default is 1 (a single proxy such as Vercel or Railway). Set it to 0 to
+    ignore the header and use the socket address when running without a proxy.
+    """
+    peer = request.client.host if request.client else "unknown"
+    hops = TRUSTED_PROXY_HOPS
+    if hops <= 0:
+        return peer
+    entries = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+    if len(entries) >= hops:
+        return entries[-hops]
+    return peer
 
 
 async def _api_decompile_queued(
@@ -209,17 +241,15 @@ async def security_and_rate_limit(request: Request, call_next):
     start = time.perf_counter()
     response = None
     if request.method == "POST" and RATE_LIMIT_PER_MIN > 0:
-        forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
-        client_ip = forwarded or (request.client.host if request.client else "unknown")
+        client_ip = _request_ip(request)
         now = time.monotonic()
         count, reset = _rate_hits.get(client_ip, (0, now + 60))
         if reset <= now:
             count, reset = 0, now + 60
         count += 1
         _rate_hits[client_ip] = (count, reset)
-        if len(_rate_hits) > 5000:
-            _rate_hits.clear()
-            _rate_hits[client_ip] = (count, reset)
+        if len(_rate_hits) > RATE_LIMIT_MAX_TRACKED_IPS:
+            _prune_rate_hits(now, keep=client_ip)
         if count > RATE_LIMIT_PER_MIN:
             retry = max(1, int(reset - now))
             payload = {"error": "Rate limit exceeded; retry shortly."} if request.url.path in {"/api/decompile", "/xapi/decompile"} else {"ok": False, "error": "Rate limit exceeded; retry shortly."}

@@ -47,3 +47,53 @@ end
 
 def test_empty_control_flow_is_flagged():
     assert is_suspicious_source("if ready then end")
+
+
+def test_detects_stub_in_global_function():
+    source = """
+function run()
+    local _v0 = x
+    local _v1 = y
+end
+"""
+    assert assess_source_quality(source).stub_functions == 1
+    assert is_suspicious_source(source)
+
+
+def test_detects_stub_in_method_function():
+    source = """
+function Module:run()
+    local _v0 = x
+    local _v1 = y
+end
+"""
+    assert assess_source_quality(source).stub_functions == 1
+    assert is_suspicious_source(source)
+
+
+def test_detects_nested_stub_inside_normal_function():
+    source = """
+function Module:run()
+    print("ok")
+    local function _f0()
+        local _v0 = x
+        local _v1 = y
+    end
+    return 1
+end
+"""
+    assert assess_source_quality(source).stub_functions == 1
+    assert is_suspicious_source(source)
+
+
+def test_global_function_with_real_work_is_not_a_stub():
+    source = """
+function helper(a)
+    local _v0 = a
+    local _v1 = a + 1
+    print(_v0, _v1)
+    return _v1
+end
+"""
+    assert assess_source_quality(source).stub_functions == 0
+    assert not is_suspicious_source(source)

@@ -23,7 +23,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest build
+          pip install pytest pytest-randomly build
       - name: Build ReleaseLuau C++ VM
         run: bash scripts/build_releaseluau.sh
       - name: Verify Python wheel includes the native VM
@@ -41,5 +41,8 @@ jobs:
               assert info.file_size > 0, "Bundled ReleaseLuau binary is empty"
           print("ReleaseLuau binary is present in the built wheel")
           PY
+      # pytest-randomly shuffles test order and prints the seed, so order
+      # dependence (shared state, rate limits) shows up in CI. Reproduce a
+      # failure locally with: python -m pytest --randomly-seed=<seed>
       - name: Run tests
         run: python -m pytest -q

@@ -77,6 +77,51 @@ app.add_middleware(
 _rate_hits: dict[str, tuple[int, float]] = {}
 
 
+_REDIS_RATE_HIT = (
+    "local c = redis.call('INCR', KEYS[1])\n"
+    "if c == 1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end\n"
+    "local ttl = redis.call('TTL', KEYS[1])\n"
+    "if ttl < 0 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])); ttl = tonumber(ARGV[1]) end\n"
+    "return {c, ttl}"
+)
+RATE_LIMIT_WINDOW_SECONDS = 60
+
+
+def _memory_rate_hit(client_ip: str) -> tuple[int, int]:
+    """Count a request in the in-process table; returns (count, retry_after)."""
+    now = time.monotonic()
+    count, reset = _rate_hits.get(client_ip, (0, now + RATE_LIMIT_WINDOW_SECONDS))
+    if reset <= now:
+        count, reset = 0, now + RATE_LIMIT_WINDOW_SECONDS
+    count += 1
+    _rate_hits[client_ip] = (count, reset)
+    if len(_rate_hits) > RATE_LIMIT_MAX_TRACKED_IPS:
+        _prune_rate_hits(now, keep=client_ip)
+    return count, max(1, int(reset - now))
+
+
+async def _rate_limit_hit(client_ip: str) -> tuple[int, int]:
+    """Count a request and return (count, retry_after_seconds).
+
+    With REDIS_URL set the counter is shared by every instance. If Redis is
+    unavailable the limiter falls back to this process's own table rather than
+    rejecting traffic, because the limiter is protective, not a hard dependency.
+    """
+    try:
+        redis_client = _redis_queue()
+    except (RedisError, ValueError, OSError) as exc:
+        logger.warning("Redis rate limiter unavailable; using in-process limiter: %s", type(exc).__name__)
+        redis_client = None
+    if redis_client is not None:
+        key = "xynx:api:rate:" + hashlib.sha256(client_ip.encode("utf-8")).hexdigest()
+        try:
+            count, ttl = await redis_client.eval(_REDIS_RATE_HIT, 1, key, RATE_LIMIT_WINDOW_SECONDS)
+            return int(count), max(1, int(ttl))
+        except (RedisError, ValueError, TypeError, OSError) as exc:
+            logger.warning("Redis rate limiter failed; using in-process limiter: %s", type(exc).__name__)
+    return _memory_rate_hit(client_ip)
+
+
 def _prune_rate_hits(now: float, keep: str) -> None:
     """Bound the limiter table without resetting everyone's counters.
 
@@ -241,17 +286,8 @@ async def security_and_rate_limit(request: Request, call_next):
     start = time.perf_counter()
     response = None
     if request.method == "POST" and RATE_LIMIT_PER_MIN > 0:
-        client_ip = _request_ip(request)
-        now = time.monotonic()
-        count, reset = _rate_hits.get(client_ip, (0, now + 60))
-        if reset <= now:
-            count, reset = 0, now + 60
-        count += 1
-        _rate_hits[client_ip] = (count, reset)
-        if len(_rate_hits) > RATE_LIMIT_MAX_TRACKED_IPS:
-            _prune_rate_hits(now, keep=client_ip)
+        count, retry = await _rate_limit_hit(_request_ip(request))
         if count > RATE_LIMIT_PER_MIN:
-            retry = max(1, int(reset - now))
             payload = {"error": "Rate limit exceeded; retry shortly."} if request.url.path in {"/api/decompile", "/xapi/decompile"} else {"ok": False, "error": "Rate limit exceeded; retry shortly."}
             response = JSONResponse(payload, status_code=429, headers={"Retry-After": str(retry)})
     if response is None:
